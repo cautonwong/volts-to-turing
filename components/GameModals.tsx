@@ -1,0 +1,758 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { CHAPTERS, LEVELS } from '@/lib/data/levels';
+import { CODEX_ENTRIES } from '@/lib/data/codex';
+import { solveAnalogCircuit } from '@/lib/sim/mnaSolver';
+import { GameLevel, Lang, LevelScoreRecord } from '@/lib/sim/types';
+import {
+  X,
+  CheckCircle2,
+  Lock,
+  GraduationCap,
+  Cpu,
+  BookOpen,
+  ArrowRight,
+  RotateCcw,
+  Home,
+  Play,
+  Sparkles,
+  Wrench,
+  Eye,
+} from 'lucide-react';
+
+/* ===================== 1. TECH TREE / CHAPTER MAP MODAL ===================== */
+interface TechTreeModalProps {
+  lang: Lang;
+  currentLevelId: string;
+  academyMode: boolean;
+  onToggleAcademy: () => void;
+  scores: Record<string, LevelScoreRecord>;
+  onSelectLevel: (levelId: string) => void;
+  onClose: () => void;
+}
+
+export function TechTreeModal({
+  lang,
+  currentLevelId,
+  academyMode,
+  onToggleAcademy,
+  scores,
+  onSelectLevel,
+  onClose,
+}: TechTreeModalProps) {
+  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
+
+  const isUnlocked = (lvl: GameLevel): boolean => {
+    if (academyMode || lvl.objective.kind === 'sandbox') return true;
+    const idx = campaignLevels.findIndex((x) => x.id === lvl.id);
+    if (idx <= 0) return true;
+    const prev = campaignLevels[idx - 1];
+    return Boolean(scores[prev.id]?.completed || scores[lvl.id]?.completed);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'zh' ? '文明火种科技树' : 'Civilization Tech Tree'}
+    >
+      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col bg-[#121a21] border border-[#2a3947] rounded-xl shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 bg-[#162029] border-b border-[#263544]">
+          <div>
+            <h2 className="text-lg font-bold text-[#faf6ee]">
+              {lang === 'zh'
+                ? '文明火种科技树 · 伏特到图灵'
+                : 'Civilization Spark Tech Tree'}
+            </h2>
+            <p className="text-xs text-[#94a3b8] mt-0.5">
+              {lang === 'zh'
+                ? '打通初中物理电学 → 高中/大学电路模电 → CMOS 半导体 → 数字逻辑 → ARC-8 汇编全链路'
+                : 'From Middle School Electricity → Analog & CMOS → Digital Logic → ARC-8 8-Bit CPU & Assembly'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onToggleAcademy}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                academyMode
+                  ? 'bg-[#14532d] border-[#22c55e] text-[#dcfce7]'
+                  : 'bg-[#1b2630] border-[#334155] text-[#cbd5e1] hover:border-[#64748b]'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>
+                {lang === 'zh'
+                  ? academyMode
+                    ? '教学跳关：已解锁全章'
+                    : '开启教学跳关模式'
+                  : academyMode
+                    ? 'Academy Mode: All Unlocked'
+                    : 'Enable Academy Mode'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={lang === 'zh' ? '关闭科技树' : 'Close Tech Tree'}
+              className="p-2 text-[#94a3b8] hover:text-white bg-[#1b2630] rounded-lg cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Chapters & Levels */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {CHAPTERS.map((ch) => {
+            const chLevels = campaignLevels.filter((l) => l.chapterId === ch.id);
+            return (
+              <section key={ch.id} className="space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-[#23313f]">
+                  <h3 className="text-sm font-bold text-[#faf6ee]">
+                    {ch.title[lang]}
+                  </h3>
+                  <div className="text-xs text-[#94a3b8]">
+                    <span>{ch.schoolStage[lang]}</span>
+                    <span className="mx-2" aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">
+                      {chLevels.filter((l) => scores[l.id]?.completed).length}/
+                      {chLevels.length} {lang === 'zh' ? '实操关' : 'Playable'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {chLevels.map((lvl) => {
+                    const unlocked = isUnlocked(lvl);
+                    const done = Boolean(scores[lvl.id]?.completed);
+                    const active = lvl.id === currentLevelId;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          onSelectLevel(lvl.id);
+                          onClose();
+                        }}
+                        className={`text-left p-3.5 rounded-lg border transition-all flex flex-col justify-between gap-2 ${
+                          active
+                            ? 'bg-[#1e2d3b] border-[#e0a84b] ring-1 ring-[#e0a84b]/40'
+                            : unlocked
+                              ? 'bg-[#162029] border-[#263544] hover:border-[#64748b] cursor-pointer'
+                              : 'bg-[#10171d] border-[#1c2630] opacity-50 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-mono font-semibold text-[#e0a84b]">
+                            {lvl.code}
+                            {lvl.isBoss
+                              ? lang === 'zh'
+                                ? ' · 里程碑'
+                                : ' · BOSS'
+                              : ''}
+                          </span>
+                          {done ? (
+                            <CheckCircle2 className="w-4 h-4 text-[#22c55e] shrink-0" />
+                          ) : !unlocked ? (
+                            <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                          ) : null}
+                        </div>
+                        <div>
+                          <div className="text-sm font-semibold text-[#f3efe6] leading-snug">
+                            {lvl.title[lang]}
+                          </div>
+                          <div className="text-[11px] text-[#94a3b8] mt-0.5 line-clamp-1">
+                            {lvl.conceptTag[lang]}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+
+          {/* Dual Sandboxes */}
+          <section className="space-y-3 pt-2">
+            <div className="flex items-baseline justify-between pb-1.5 border-b border-[#23313f]">
+              <h3 className="text-sm font-bold text-[#faf6ee]">
+                {lang === 'zh' ? '终篇：物理与数字双沙盒' : 'Freeform Dual Sandboxes'}
+              </h3>
+              <span className="text-xs text-[#94a3b8]">
+                {lang === 'zh' ? '全元件开放实验台' : 'All Parts Unlocked'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {LEVELS.filter((l) => l.objective.kind === 'sandbox').map((sb) => (
+                <button
+                  key={sb.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectLevel(sb.id);
+                    onClose();
+                  }}
+                  className="text-left p-4 rounded-lg bg-[#162029] border border-[#2c3f50] hover:border-[#e0a84b] transition-colors cursor-pointer flex items-start gap-3"
+                >
+                  <Wrench className="w-5 h-5 text-[#e0a84b] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#faf6ee]">
+                      {sb.title[lang]}
+                    </div>
+                    <div className="text-xs text-[#94a3b8] mt-1">
+                      {sb.subtitle[lang]}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 2. DIGITAL ABSTRACTION LEAP CEREMONY ===================== */
+interface AbstractionLeapModalProps {
+  lang: Lang;
+  onEnterDigitalEra: () => void;
+}
+
+export function AbstractionLeapModal({
+  lang,
+  onEnterDigitalEra,
+}: AbstractionLeapModalProps) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="abstraction-leap-modal"
+    >
+      <div className="w-full max-w-xl bg-[#0f1820] border border-[#22c55e]/60 rounded-xl shadow-2xl overflow-hidden">
+        <div className="p-7 text-center space-y-5">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[#14532d] border border-[#22c55e] text-[#86efac]">
+            <Sparkles className="w-7 h-7" />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-xs font-mono tracking-widest text-[#22c55e]">
+              {lang === 'zh'
+                ? '里程碑达成 · 抽象层跃迁'
+                : 'MILESTONE · ABSTRACTION LEAP'}
+            </div>
+            <h2 className="text-2xl font-bold text-[#faf6ee]">
+              {lang === 'zh'
+                ? '完成数字抽象封装！'
+                : 'Digital Abstraction Unlocked!'}
+            </h2>
+          </div>
+
+          {/* Visual schematic transition: 4 MOSFETs (0V/5V) -> Digital NAND (0/1) */}
+          <div className="grid grid-cols-11 items-center gap-2 py-4 px-4 bg-[#0a1116] border border-[#1e2f3d] rounded-lg font-mono text-xs">
+            <div className="col-span-5 text-left space-y-1">
+              <div className="text-[#f59e0b] font-semibold">
+                {lang === 'zh' ? '物理模拟世界' : 'Analog Physics'}
+              </div>
+              <div className="text-[#94a3b8]">2×PMOS + 2×NMOS</div>
+              <div className="text-[#94a3b8]">0.00V ↔ 5.00V · 0.0mW</div>
+            </div>
+            <div className="col-span-1 flex justify-center text-[#22c55e]">
+              <ArrowRight className="w-5 h-5" />
+            </div>
+            <div className="col-span-5 text-right space-y-1">
+              <div className="text-[#22c55e] font-semibold">
+                {lang === 'zh' ? '数字芯片封装' : 'Digital Silicon Gate'}
+              </div>
+              <div className="text-[#f8fafc] font-bold">NAND(A, B)</div>
+              <div className="text-[#94a3b8]">LOGIC 0 / LOGIC 1</div>
+            </div>
+          </div>
+
+          <p className="text-sm text-[#cbd5e1] leading-relaxed">
+            {lang === 'zh'
+              ? '你已亲手用 4 颗硅基晶体管铸造出万能与非门！从此 0V 被抽象为 0，5V 被抽象为 1。引擎即将切换至高频数字求解器，迈向算术单元、内存与 ARC-8 计算机！'
+              : 'You built a real 4-MOSFET CMOS NAND gate from scratch! 0V is now 0, 5V is now 1. Switching to the high-speed digital engine to build ALUs, memory, and the ARC-8 CPU!'}
+          </p>
+
+          <button
+            type="button"
+            data-start="true"
+            onClick={onEnterDigitalEra}
+            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-bold text-[#0b130e] bg-[#22c55e] hover:bg-[#4ade80] rounded-lg transition-colors cursor-pointer"
+          >
+            <Cpu className="w-4 h-4" />
+            <span>
+              {lang === 'zh'
+                ? '进入第三篇：基础逻辑门与数字纪元'
+                : 'Enter Chapter 3: Digital Logic Era'}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 3. MICROSCOPIC CMOS X-RAY PEEK MODAL ===================== */
+interface CmosXRayModalProps {
+  lang: Lang;
+  onClose: () => void;
+}
+
+export function CmosXRayModal({ lang, onClose }: CmosXRayModalProps) {
+  const [inA, setInA] = useState<0 | 1>(1);
+  const [inB, setInB] = useState<0 | 1>(1);
+
+  const liveSim = useMemo(() => {
+    const boss = LEVELS.find((l) => l.id === '2-16')!;
+    const comps = boss.solutionAnalog!.components.map((c) => {
+      if (c.id === 'inA') return { ...c, voltage: inA === 1 ? 5 : 0 };
+      if (c.id === 'inB') return { ...c, voltage: inB === 1 ? 5 : 0 };
+      return c;
+    });
+    return solveAnalogCircuit(comps, boss.solutionAnalog!.wires);
+  }, [inA, inB]);
+
+  const outV = liveSim.components.out1?.measuredValue ?? 0;
+  const outBit = outV >= 3.5 ? 1 : 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="cmos-xray-modal"
+    >
+      <div className="w-full max-w-lg bg-[#111921] border border-[#e0a84b]/60 rounded-xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-[#17222c] border-b border-[#253545]">
+          <div className="flex items-center gap-2">
+            <Eye className="w-4 h-4 text-[#e0a84b]" />
+            <h2 className="text-sm font-bold text-[#faf6ee]">
+              {lang === 'zh'
+                ? '微观透视：数字 NAND 门内部 4 管 CMOS 物理电路'
+                : 'Microscopic X-Ray: 4-MOSFET Circuit Inside Digital NAND'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={lang === 'zh' ? '关闭微观透视' : 'Close X-Ray'}
+            className="p-1.5 text-[#94a3b8] hover:text-white rounded cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {/* Interactive input voltage toggles */}
+          <div className="flex items-center justify-between gap-3 bg-[#0c1319] border border-[#1f2e3b] rounded-lg p-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInA((v) => (v === 1 ? 0 : 1))}
+                className={`px-3 py-1.5 text-xs font-mono font-bold rounded cursor-pointer ${
+                  inA === 1
+                    ? 'bg-[#15803d] text-white'
+                    : 'bg-[#1e293b] text-[#cbd5e1]'
+                }`}
+              >
+                A = {inA} ({inA === 1 ? '5V' : '0V'})
+              </button>
+              <button
+                type="button"
+                onClick={() => setInB((v) => (v === 1 ? 0 : 1))}
+                className={`px-3 py-1.5 text-xs font-mono font-bold rounded cursor-pointer ${
+                  inB === 1
+                    ? 'bg-[#15803d] text-white'
+                    : 'bg-[#1e293b] text-[#cbd5e1]'
+                }`}
+              >
+                B = {inB} ({inB === 1 ? '5V' : '0V'})
+              </button>
+            </div>
+            <div className="text-right font-mono tabular-nums">
+              <div className="text-xs text-[#94a3b8]">OUT</div>
+              <div
+                className={`text-sm font-bold ${
+                  outBit === 1 ? 'text-[#22c55e]' : 'text-[#38bdf8]'
+                }`}
+              >
+                {outBit} ({outV.toFixed(2)}V)
+              </div>
+            </div>
+          </div>
+
+          {/* Live 4-transistor state table from real MNA Engine A */}
+          <div className="grid grid-cols-2 gap-2.5 font-mono text-xs">
+            {[
+              { id: 'pA', label: 'PMOS-A (Pull-Up)', gate: inA },
+              { id: 'pB', label: 'PMOS-B (Pull-Up)', gate: inB },
+              { id: 'nA', label: 'NMOS-A (Pull-Down)', gate: inA },
+              { id: 'nB', label: 'NMOS-B (Pull-Down)', gate: inB },
+            ].map((t) => {
+              const on = Boolean(liveSim.components[t.id]?.conducting);
+              return (
+                <div
+                  key={t.id}
+                  className={`p-3 rounded-lg border ${
+                    on
+                      ? 'bg-[#112a1e] border-[#22c55e]/60 text-[#dcfce7]'
+                      : 'bg-[#141d26] border-[#253545] text-[#94a3b8]'
+                  }`}
+                >
+                  <div className="font-semibold">{t.label}</div>
+                  <div className="mt-1 flex items-center justify-between">
+                    <span>Gate: {t.gate ? '5V' : '0V'}</span>
+                    <span
+                      className={on ? 'text-[#4ade80] font-bold' : 'text-[#64748b]'}
+                    >
+                      {on ? 'ON (2Ω)' : 'OFF (10MΩ)'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="text-xs text-[#94a3b8] leading-relaxed">
+            {lang === 'zh'
+              ? `当前实测静态功耗：${(liveSim.totalPower * 1000).toFixed(3)} mW。无论你搭建多庞大的 CPU，每一个逻辑门底层都依然遵循你在第二篇亲手验证的物理定律！`
+              : `Measured static power: ${(liveSim.totalPower * 1000).toFixed(3)} mW. Every digital gate in your CPU still obeys the real MNA physics you mastered in Chapter 2!`}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 4. VICTORY + STEAM HISTOGRAM MODAL ===================== */
+interface VictoryModalProps {
+  lang: Lang;
+  level: GameLevel;
+  cost: number;
+  metric: number;
+  summary: string;
+  hasNextLevel: boolean;
+  onNextLevel: () => void;
+  onReplay: () => void;
+  onOpenTechTree: () => void;
+}
+
+function HistogramBars({
+  title,
+  userVal,
+  benchmark,
+  unit,
+  accent,
+}: {
+  title: string;
+  userVal: number;
+  benchmark: number;
+  unit: string;
+  accent: string;
+}) {
+  const base = Math.max(1, benchmark);
+  const buckets = [
+    { label: `≤${Math.max(1, Math.round(base * 0.8))}`, pct: 18, max: base * 0.85 },
+    { label: `${Math.round(base)}`, pct: 46, max: base * 1.15 },
+    { label: `${Math.round(base * 1.35)}`, pct: 24, max: base * 1.5 },
+    { label: `${Math.round(base * 1.8)}+`, pct: 12, max: Infinity },
+  ];
+  const userBucket = buckets.findIndex((b) => userVal <= b.max);
+
+  return (
+    <div className="bg-[#0c1319] border border-[#22313f] rounded-lg p-3.5 space-y-2.5">
+      <div className="flex items-baseline justify-between">
+        <span className="text-xs font-medium text-[#cbd5e1]">{title}</span>
+        <span className="text-base font-mono font-bold tabular-nums text-[#faf6ee]">
+          {userVal}
+          <span className="text-[11px] font-normal text-[#94a3b8] ml-1">
+            {unit}
+          </span>
+        </span>
+      </div>
+      <div className="flex items-end gap-2 h-16 pt-2">
+        {buckets.map((b, i) => {
+          const isMine = i === (userBucket === -1 ? 3 : userBucket);
+          return (
+            <div key={i} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+              <div
+                className="w-full rounded-t transition-all"
+                style={{
+                  height: `${Math.max(18, b.pct * 1.8)}%`,
+                  backgroundColor: isMine ? accent : '#263544',
+                }}
+              />
+              <span
+                className={`text-[10px] font-mono tabular-nums ${
+                  isMine ? 'text-[#faf6ee] font-bold' : 'text-[#64748b]'
+                }`}
+              >
+                {b.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function VictoryModal({
+  lang,
+  level,
+  cost,
+  metric,
+  summary,
+  hasNextLevel,
+  onNextLevel,
+  onReplay,
+  onOpenTechTree,
+}: VictoryModalProps) {
+  const costLabel =
+    level.engine === 'assembly'
+      ? lang === 'zh'
+        ? '指令字节数'
+        : 'Instructions'
+      : level.engine === 'digital'
+        ? lang === 'zh'
+          ? '逻辑门成本'
+          : 'Gate Cost'
+        : lang === 'zh'
+          ? '元件数量'
+          : 'Components';
+
+  const metricLabel =
+    level.engine === 'assembly'
+      ? lang === 'zh'
+        ? '执行周期'
+        : 'CPU Ticks'
+      : level.engine === 'digital'
+        ? lang === 'zh'
+          ? '门传播延迟'
+          : 'Gate Delay'
+        : lang === 'zh'
+          ? '电路功耗指标'
+          : 'Power Index';
+
+  const metricUnit =
+    level.engine === 'assembly'
+      ? 'ticks'
+      : level.engine === 'digital'
+        ? 'ns'
+        : 'idx';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="victory-modal"
+    >
+      <div className="w-full max-w-lg bg-[#121a21] border border-[#22c55e]/50 rounded-xl shadow-2xl p-6 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-xs font-mono text-[#22c55e]">
+              {level.code} · {lang === 'zh' ? '实验验证通过' : 'STAGE VERIFIED'}
+            </div>
+            <h2 className="text-xl font-bold text-[#faf6ee] mt-0.5">
+              {level.title[lang]}
+            </h2>
+            <p className="text-xs text-[#cbd5e1] mt-1">{summary}</p>
+          </div>
+          <CheckCircle2 className="w-8 h-8 text-[#22c55e] shrink-0" />
+        </div>
+
+        {/* Steam-style dual-dimension score distribution histogram */}
+        <div className="space-y-2">
+          <div className="text-[11px] text-[#94a3b8]">
+            {lang === 'zh'
+              ? '工程指标分布直方图（高亮柱为你当前方案）'
+              : 'Engineering Distribution Histogram (highlighted bar = your build)'}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <HistogramBars
+              title={costLabel}
+              userVal={cost}
+              benchmark={level.benchmarkCost}
+              unit=""
+              accent="#e0a84b"
+            />
+            <HistogramBars
+              title={metricLabel}
+              userVal={metric}
+              benchmark={level.benchmarkMetric}
+              unit={metricUnit}
+              accent="#22c55e"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {hasNextLevel && (
+            <button
+              type="button"
+              data-start="true"
+              onClick={onNextLevel}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <span>{lang === 'zh' ? '下一关' : 'Next Stage'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReplay}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-sm font-medium bg-[#1b2630] hover:bg-[#243340] text-[#e2e8f0] border border-[#334155] rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>{lang === 'zh' ? '继续优化' : 'Optimize'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTechTree}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-sm font-medium bg-[#162029] hover:bg-[#1e2c38] text-[#cbd5e1] border border-[#2a3947] rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            <span>{lang === 'zh' ? '科技树' : 'Tech Tree'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 5. CODEX ENCYCLOPEDIA MODAL ===================== */
+export function CodexModal({
+  lang,
+  onClose,
+}: {
+  lang: Lang;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'zh' ? '物理与计算机百科' : 'Physics & CS Codex'}
+    >
+      <div className="w-full max-w-3xl max-h-[85vh] flex flex-col bg-[#121a21] border border-[#2a3947] rounded-xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 bg-[#162029] border-b border-[#263544]">
+          <div className="flex items-center gap-2.5">
+            <BookOpen className="w-5 h-5 text-[#e0a84b]" />
+            <h2 className="text-base font-bold text-[#faf6ee]">
+              {lang === 'zh'
+                ? '物理与计算机原理百科 (Codex)'
+                : 'Physics & Computer Science Codex'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={lang === 'zh' ? '关闭百科' : 'Close Codex'}
+            className="p-2 text-[#94a3b8] hover:text-white bg-[#1b2630] rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {CODEX_ENTRIES.map((item) => (
+            <article
+              key={item.id}
+              className="p-4 rounded-lg bg-[#162029] border border-[#263544] space-y-2.5"
+            >
+              <div className="text-[11px] text-[#94a3b8]">
+                {item.chapterTag[lang]}
+              </div>
+              <h3 className="text-sm font-bold text-[#faf6ee]">
+                {item.title[lang]}
+              </h3>
+              <div className="px-3 py-1.5 rounded bg-[#0c1319] border border-[#22313f] font-mono text-xs text-[#e0a84b]">
+                {item.formula}
+              </div>
+              <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                {item.summary[lang]}
+              </p>
+              <p className="text-[11px] text-[#94a3b8] pt-1 border-t border-[#22313f]">
+                {item.realWorldNote[lang]}
+              </p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 6. PAUSE MODAL ===================== */
+export function PauseModal({
+  lang,
+  onResume,
+  onRestart,
+  onOpenTechTree,
+  onReturnTitle,
+}: {
+  lang: Lang;
+  onResume: () => void;
+  onRestart: () => void;
+  onOpenTechTree: () => void;
+  onReturnTitle: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="pause-modal"
+    >
+      <div className="w-full max-w-sm bg-[#121a21] border border-[#2a3947] rounded-xl shadow-2xl p-6 space-y-4 text-center">
+        <h2 className="text-lg font-bold text-[#faf6ee]">
+          {lang === 'zh' ? '实验暂停' : 'Simulation Paused'}
+        </h2>
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={onResume}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded-lg cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>{lang === 'zh' ? '继续实验' : 'Resume'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onRestart}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#1b2630] hover:bg-[#243340] text-[#e2e8f0] border border-[#334155] rounded-lg cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>{lang === 'zh' ? '重置本关' : 'Reset Stage'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTechTree}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#162029] hover:bg-[#1e2c38] text-[#cbd5e1] border border-[#2a3947] rounded-lg cursor-pointer"
+          >
+            <span>{lang === 'zh' ? '打开科技树' : 'Open Tech Tree'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onReturnTitle}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-[#94a3b8] hover:text-white rounded-lg cursor-pointer"
+          >
+            <Home className="w-4 h-4" />
+            <span>{lang === 'zh' ? '返回主界面' : 'Title Screen'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

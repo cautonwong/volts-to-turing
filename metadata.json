@@ -1,0 +1,6 @@
+{
+  "name": "伏特到图灵 · Volts to Turing",
+  "description": "From a single battery to a programmable 8-bit computer: a dual-engine analog circuit, CMOS semiconductor, digital logic, and ARC-8 assembly simulation game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

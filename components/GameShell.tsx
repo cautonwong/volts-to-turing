@@ -1,0 +1,1442 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CHAPTERS, LEVELS, getLevelById } from '@/lib/data/levels';
+import {
+  createTransientState,
+  solveAnalogCircuit,
+} from '@/lib/sim/mnaSolver';
+import { evaluateDigitalCircuit } from '@/lib/sim/digitalSolver';
+import { LevelVerificationOutcome, verifyLevel } from '@/lib/sim/levelChecker';
+import { soundFx } from '@/lib/sim/soundFx';
+import {
+  AnalogComponent,
+  AnalogComponentType,
+  CircuitWire,
+  DigitalComponent,
+  DigitalGateType,
+  Lang,
+  LevelScoreRecord,
+} from '@/lib/sim/types';
+import TitleScreen from './TitleScreen';
+import CircuitCanvas from './CircuitCanvas';
+import OscilloscopePanel from './OscilloscopePanel';
+import AssemblyIdeView from './AssemblyIdeView';
+import {
+  AbstractionLeapModal,
+  CmosXRayModal,
+  CodexModal,
+  PauseModal,
+  TechTreeModal,
+  VictoryModal,
+} from './GameModals';
+import {
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  Eye,
+  Globe,
+  HelpCircle,
+  Map as MapIcon,
+  Pause,
+  RotateCcw,
+  RotateCw,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  AlertTriangle,
+  Sliders,
+} from 'lucide-react';
+
+const STORAGE_KEY = 'volts_to_turing_save_v1';
+
+const ANALOG_LABELS: Record<AnalogComponentType, { zh: string; en: string }> = {
+  battery: { zh: '电源', en: 'Battery' },
+  gnd: { zh: '接地', en: 'GND' },
+  resistor: { zh: '电阻', en: 'Resistor' },
+  rheostat: { zh: '滑变', en: 'Rheostat' },
+  bulb: { zh: '灯泡', en: 'Bulb' },
+  switch: { zh: '开关', en: 'Switch' },
+  spdt: { zh: '双控开关', en: 'SPDT' },
+  ammeter: { zh: '电流表', en: 'Ammeter' },
+  voltmeter: { zh: '电压表', en: 'Voltmeter' },
+  capacitor: { zh: '电容', en: 'Capacitor' },
+  diode: { zh: '二极管', en: 'Diode' },
+  relay: { zh: '继电器', en: 'Relay' },
+  nmos: { zh: 'NMOS', en: 'NMOS' },
+  pmos: { zh: 'PMOS', en: 'PMOS' },
+  probe_in: { zh: '输入探针', en: 'In Probe' },
+  probe_out: { zh: '输出探针', en: 'Out Probe' },
+};
+
+const DIGITAL_LABELS: Record<DigitalGateType, { zh: string; en: string }> = {
+  in_bit: { zh: '输入位', en: 'IN' },
+  out_bit: { zh: '输出灯', en: 'OUT' },
+  nand: { zh: '与非门', en: 'NAND' },
+  not: { zh: '非门', en: 'NOT' },
+  and: { zh: '与门', en: 'AND' },
+  or: { zh: '或门', en: 'OR' },
+  nor: { zh: '或非门', en: 'NOR' },
+  xor: { zh: '异或门', en: 'XOR' },
+  xnor: { zh: '同或门', en: 'XNOR' },
+  mux: { zh: '选择器', en: 'MUX' },
+  half_adder: { zh: '半加器', en: 'Half Add' },
+  delay: { zh: '延迟线', en: 'DELAY' },
+  const_high: { zh: '恒高 1', en: 'HIGH 1' },
+  const_low: { zh: '恒低 0', en: 'LOW 0' },
+};
+
+interface UndoSnapshot {
+  analogComponents: AnalogComponent[];
+  analogWires: CircuitWire[];
+  digitalComponents: DigitalComponent[];
+  digitalWires: CircuitWire[];
+}
+
+export default function GameShell() {
+  const [screen, setScreen] = useState<'title' | 'playing' | 'paused' | 'gameover'>('title');
+  const [lang, setLang] = useState<Lang>('zh');
+  const [muted, setMuted] = useState(false);
+  const [academyMode, setAcademyMode] = useState(false);
+  const [scores, setScores] = useState<Record<string, LevelScoreRecord>>({});
+
+  // Active level & circuit/code states (initialized from 1-01 directly)
+  const initialLvl = getLevelById('1-01');
+  const [levelId, setLevelId] = useState<string>('1-01');
+  const level = useMemo(() => getLevelById(levelId), [levelId]);
+
+  const [analogComponents, setAnalogComponents] = useState<AnalogComponent[]>(() =>
+    (initialLvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
+  );
+  const [analogWires, setAnalogWires] = useState<CircuitWire[]>(() =>
+    (initialLvl.initialAnalog?.wires ?? []).map((w) => ({ ...w }))
+  );
+  const [digitalComponents, setDigitalComponents] = useState<DigitalComponent[]>(() =>
+    (initialLvl.initialDigital?.components ?? []).map((c) => ({ ...c }))
+  );
+  const [digitalWires, setDigitalWires] = useState<CircuitWire[]>(() =>
+    (initialLvl.initialDigital?.wires ?? []).map((w) => ({ ...w }))
+  );
+  const [delayStates, setDelayStates] = useState<Record<string, 0 | 1>>({});
+  const [assemblyCode, setAssemblyCode] = useState<string>(
+    () => initialLvl.starterAssembly ?? ''
+  );
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+
+  // Interaction tools
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [placingType, setPlacingType] = useState<
+    AnalogComponentType | DigitalGateType | null
+  >(null);
+  const [deleteMode, setDeleteMode] = useState(false);
+  const [hoverProbe, setHoverProbe] = useState<{
+    label: string;
+    voltage?: number;
+    current?: number;
+    bit?: 0 | 1;
+  } | null>(null);
+
+  // Panels & Modals
+  const [hintTier, setHintTier] = useState<0 | 1 | 2 | 3>(0);
+  const [showTechTree, setShowTechTree] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
+  const [showXRay, setShowXRay] = useState(false);
+  const [showLeapModal, setShowLeapModal] = useState(false);
+  const [mobileDeckOpen, setMobileDeckOpen] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<LevelVerificationOutcome | null>(null);
+
+  // Oscilloscope samples & capacitor transient memory (kept in state for pure render)
+  const transientRef = useRef(createTransientState());
+  const [capVoltages, setCapVoltages] = useState<Record<string, number>>({});
+  const [scopeSamples, setScopeSamples] = useState<number[]>(() =>
+    new Array(48).fill(0)
+  );
+
+  // Hydrate saved progress + check ?autostart=1 asynchronously after mount
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed.scores) setScores(parsed.scores);
+          if (typeof parsed.academyMode === 'boolean') setAcademyMode(parsed.academyMode);
+          if (parsed.lang === 'en' || parsed.lang === 'zh') setLang(parsed.lang);
+        }
+      } catch {
+        // Ignore corrupt storage
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        setScreen('playing');
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Persist progress to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ scores, academyMode, lang })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [scores, academyMode, lang]);
+
+  // Sync document.body.dataset.state for game shell state machine
+  useEffect(() => {
+    document.body.dataset.state = screen;
+  }, [screen]);
+
+  // Load level starter data explicitly on level transition or reset
+  const loadLevelData = useCallback((targetLevelId: string) => {
+    const lvl = getLevelById(targetLevelId);
+    transientRef.current = createTransientState();
+    setCapVoltages({});
+    setScopeSamples(new Array(48).fill(0));
+    setAnalogComponents(
+      (lvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
+    );
+    setAnalogWires((lvl.initialAnalog?.wires ?? []).map((w) => ({ ...w })));
+    setDigitalComponents(
+      (lvl.initialDigital?.components ?? []).map((c) => ({ ...c }))
+    );
+    setDigitalWires((lvl.initialDigital?.wires ?? []).map((w) => ({ ...w })));
+    setDelayStates({});
+    setAssemblyCode(lvl.starterAssembly ?? '');
+    setSelectedId(null);
+    setPlacingType(null);
+    setDeleteMode(false);
+    setHintTier(0);
+    setLastOutcome(null);
+    setUndoStack([]);
+  }, []);
+
+  const switchLevel = useCallback(
+    (targetLevelId: string) => {
+      setLevelId(targetLevelId);
+      loadLevelData(targetLevelId);
+    },
+    [loadLevelData]
+  );
+
+  // Real-time RC transient stepping + oscilloscope sampling (12Hz discrete update)
+  const hasCapacitor = useMemo(
+    () => analogComponents.some((c) => c.type === 'capacitor'),
+    [analogComponents]
+  );
+
+  const analogSim = useMemo(() => {
+    if (level.engine !== 'analog') return null;
+    const tState = hasCapacitor
+      ? { capacitorVoltages: { ...capVoltages } }
+      : undefined;
+    return solveAnalogCircuit(analogComponents, analogWires, tState, 0.08);
+  }, [level.engine, analogComponents, analogWires, hasCapacitor, capVoltages]);
+
+  // Push oscilloscope waveform samples & advance RC capacitor state at 12Hz
+  useEffect(() => {
+    if (screen !== 'playing' || level.engine !== 'analog') return;
+    const id = window.setInterval(() => {
+      const sim = solveAnalogCircuit(
+        analogComponents,
+        analogWires,
+        hasCapacitor ? transientRef.current : undefined,
+        0.08
+      );
+      if (hasCapacitor) {
+        setCapVoltages({ ...transientRef.current.capacitorVoltages });
+      }
+      const targetComp =
+        analogComponents.find((c) => c.id === selectedId) ??
+        analogComponents.find((c) => c.type === 'probe_out') ??
+        analogComponents.find((c) => c.type === 'bulb') ??
+        analogComponents[0];
+
+      const vSample = targetComp
+        ? targetComp.type === 'probe_out'
+          ? (sim.components[targetComp.id]?.measuredValue ?? 0)
+          : Math.abs(sim.components[targetComp.id]?.voltageDrop ?? 0)
+        : 0;
+
+      setScopeSamples((prev) => [...prev.slice(1), vSample]);
+    }, 85);
+    return () => window.clearInterval(id);
+  }, [screen, level.engine, analogComponents, analogWires, hasCapacitor, selectedId]);
+
+  const digitalSim = useMemo(() => {
+    if (level.engine !== 'digital') return null;
+    return evaluateDigitalCircuit(digitalComponents, digitalWires, delayStates);
+  }, [level.engine, digitalComponents, digitalWires, delayStates]);
+
+  // Live truth table preview for digital levels
+  const liveDigitalVerify = useMemo(() => {
+    if (level.engine !== 'digital' || level.objective.kind === 'sandbox') return null;
+    return verifyLevel({
+      level,
+      digitalComponents,
+      digitalWires,
+    });
+  }, [level, digitalComponents, digitalWires]);
+
+  // Live CMOS truth table preview for 2-15 / 2-16
+  const liveAnalogCmosVerify = useMemo(() => {
+    if (
+      level.engine !== 'analog' ||
+      (level.objective.kind !== 'analog_cmos_not' &&
+        level.objective.kind !== 'analog_cmos_nand')
+    ) {
+      return null;
+    }
+    return verifyLevel({
+      level,
+      analogComponents,
+      analogWires,
+    });
+  }, [level, analogComponents, analogWires]);
+
+  // Keyboard shortcuts (Esc/P Pause, M Mute, Z Undo, 1..9 Palette)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (screen === 'title') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') {
+        if (e.key === 'Escape') {
+          (e.target as HTMLElement).blur();
+        }
+        return;
+      }
+
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (showTechTree) setShowTechTree(false);
+        else if (showCodex) setShowCodex(false);
+        else if (showXRay) setShowXRay(false);
+        else if (placingType || deleteMode) {
+          setPlacingType(null);
+          setDeleteMode(false);
+        } else if (screen === 'playing') {
+          setScreen('paused');
+        } else if (screen === 'paused') {
+          setScreen('playing');
+        }
+      } else if (e.key.toLowerCase() === 'm') {
+        setMuted((prev) => {
+          soundFx.muted = !prev;
+          return !prev;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen, showTechTree, showCodex, showXRay, placingType, deleteMode]);
+
+  const pushUndo = useCallback(() => {
+    setUndoStack((prev) => [
+      ...prev.slice(-24),
+      {
+        analogComponents: analogComponents.map((c) => ({ ...c })),
+        analogWires: analogWires.map((w) => ({ ...w })),
+        digitalComponents: digitalComponents.map((c) => ({ ...c })),
+        digitalWires: digitalWires.map((w) => ({ ...w })),
+      },
+    ]);
+  }, [analogComponents, analogWires, digitalComponents, digitalWires]);
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setAnalogComponents(last.analogComponents);
+    setAnalogWires(last.analogWires);
+    setDigitalComponents(last.digitalComponents);
+    setDigitalWires(last.digitalWires);
+    setUndoStack((prev) => prev.slice(0, -1));
+  };
+
+  /* ---------- CANVAS INTERACTION HANDLERS ---------- */
+  const handleToggleInteractive = useCallback(
+    (id: string) => {
+      if (level.engine === 'analog') {
+        setAnalogComponents((prev) =>
+          prev.map((c) => {
+            if (c.id !== id) return c;
+            if (c.type === 'switch') {
+              soundFx.playSwitchClick();
+              return { ...c, closed: !c.closed };
+            }
+            if (c.type === 'spdt') {
+              soundFx.playSwitchClick();
+              return { ...c, position: c.position === 0 ? 1 : 0 };
+            }
+            if (c.type === 'probe_in') {
+              soundFx.playSwitchClick();
+              return { ...c, voltage: (c.voltage ?? 0) >= 2.5 ? 0 : 5 };
+            }
+            return c;
+          })
+        );
+      } else if (level.engine === 'digital') {
+        setDigitalComponents((prev) =>
+          prev.map((c) => {
+            if (c.id !== id || c.type !== 'in_bit') return c;
+            soundFx.playSwitchClick();
+            return { ...c, value: c.value === 1 ? 0 : 1 };
+          })
+        );
+      }
+    },
+    [level.engine]
+  );
+
+  const handleMoveComponent = useCallback(
+    (id: string, gx: number, gy: number) => {
+      if (level.engine === 'analog') {
+        setAnalogComponents((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, x: gx, y: gy } : c))
+        );
+      } else {
+        setDigitalComponents((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, x: gx, y: gy } : c))
+        );
+      }
+    },
+    [level.engine]
+  );
+
+  const handleAddWire = useCallback(
+    (fromComp: string, fromPin: number, toComp: string, toPin: number) => {
+      pushUndo();
+      const wireId = `w_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (level.engine === 'analog') {
+        setAnalogWires((prev) => {
+          const exists = prev.some(
+            (w) =>
+              (w.fromComp === fromComp &&
+                w.fromPin === fromPin &&
+                w.toComp === toComp &&
+                w.toPin === toPin) ||
+              (w.fromComp === toComp &&
+                w.fromPin === toPin &&
+                w.toComp === fromComp &&
+                w.toPin === fromPin)
+          );
+          if (exists) return prev;
+          return [...prev, { id: wireId, fromComp, fromPin, toComp, toPin }];
+        });
+      } else {
+        setDigitalWires((prev) => {
+          const exists = prev.some(
+            (w) =>
+              (w.fromComp === fromComp &&
+                w.fromPin === fromPin &&
+                w.toComp === toComp &&
+                w.toPin === toPin) ||
+              (w.fromComp === toComp &&
+                w.fromPin === toPin &&
+                w.toComp === fromComp &&
+                w.toPin === fromPin)
+          );
+          if (exists) return prev;
+          return [...prev, { id: wireId, fromComp, fromPin, toComp, toPin }];
+        });
+      }
+    },
+    [level.engine, pushUndo]
+  );
+
+  const handleDeleteWire = useCallback(
+    (wireId: string) => {
+      pushUndo();
+      if (level.engine === 'analog') {
+        setAnalogWires((prev) => prev.filter((w) => w.id !== wireId));
+      } else {
+        setDigitalWires((prev) => prev.filter((w) => w.id !== wireId));
+      }
+    },
+    [level.engine, pushUndo]
+  );
+
+  const handleDeleteComponent = useCallback(
+    (compId: string) => {
+      pushUndo();
+      if (level.engine === 'analog') {
+        setAnalogComponents((prev) =>
+          prev.filter((c) => c.id !== compId || c.locked)
+        );
+        setAnalogWires((prev) =>
+          prev.filter((w) => w.fromComp !== compId && w.toComp !== compId)
+        );
+      } else {
+        setDigitalComponents((prev) =>
+          prev.filter((c) => c.id !== compId || c.locked)
+        );
+        setDigitalWires((prev) =>
+          prev.filter((w) => w.fromComp !== compId && w.toComp !== compId)
+        );
+      }
+      if (selectedId === compId) setSelectedId(null);
+    },
+    [level.engine, pushUndo, selectedId]
+  );
+
+  const handlePlaceComponent = useCallback(
+    (gx: number, gy: number) => {
+      if (!placingType) return;
+      pushUndo();
+      const id = `c_${Date.now().toString(36)}`;
+      if (level.engine === 'analog') {
+        const type = placingType as AnalogComponentType;
+        const newComp: AnalogComponent = {
+          id,
+          type,
+          x: gx,
+          y: gy,
+          voltage: type === 'battery' ? 6 : type === 'probe_in' ? 5 : undefined,
+          internalResistance: type === 'battery' ? 0.1 : undefined,
+          resistance: type === 'resistor' ? 12 : type === 'bulb' ? 10 : undefined,
+          maxResistance: type === 'rheostat' ? 20 : undefined,
+          slider: type === 'rheostat' ? 0.5 : undefined,
+          ratedCurrent: type === 'bulb' ? 0.5 : undefined,
+          maxCurrent: type === 'bulb' ? 0.85 : undefined,
+          closed: type === 'switch' ? false : undefined,
+          position: type === 'spdt' ? 0 : undefined,
+          capacitance: type === 'capacitor' ? 0.005 : undefined,
+          label: ANALOG_LABELS[type][lang],
+        };
+        setAnalogComponents((prev) => [...prev, newComp]);
+        setSelectedId(id);
+      } else {
+        const type = placingType as DigitalGateType;
+        const newComp: DigitalComponent = {
+          id,
+          type,
+          x: gx,
+          y: gy,
+          value: type === 'in_bit' ? 0 : undefined,
+          label: type === 'in_bit' ? 'IN' : type === 'out_bit' ? 'OUT' : undefined,
+        };
+        setDigitalComponents((prev) => [...prev, newComp]);
+        setSelectedId(id);
+      }
+      setPlacingType(null);
+    },
+    [placingType, level.engine, lang, pushUndo]
+  );
+
+  /* ---------- VERIFICATION & LEVEL PROGRESSION ---------- */
+  const handleVerify = useCallback(() => {
+    const outcome = verifyLevel({
+      level,
+      analogComponents,
+      analogWires,
+      analogTransientV: transientRef.current.capacitorVoltages,
+      digitalComponents,
+      digitalWires,
+      assemblyCode,
+    });
+    setLastOutcome(outcome);
+
+    if (outcome.passed) {
+      setScores((prev) => {
+        const existing = prev[level.id];
+        return {
+          ...prev,
+          [level.id]: {
+            completed: true,
+            bestCost: existing
+              ? Math.min(existing.bestCost, outcome.cost)
+              : outcome.cost,
+            bestMetric: existing
+              ? Math.min(existing.bestMetric, outcome.metric)
+              : outcome.metric,
+            completedAt: Date.now(),
+          },
+        };
+      });
+
+      if (level.triggersAbstractionLeap) {
+        soundFx.playAbstractionLeap();
+        setShowLeapModal(true);
+      } else {
+        soundFx.playVictory();
+        setScreen('gameover');
+      }
+    } else if (analogSim?.shortCircuit || analogSim?.anyBurnedOut) {
+      soundFx.playBurnout();
+    } else {
+      soundFx.playSwitchClick();
+    }
+  }, [level, analogComponents, analogWires, digitalComponents, digitalWires, assemblyCode, analogSim]);
+
+  const handleLoadReferenceSolution = () => {
+    pushUndo();
+    transientRef.current = createTransientState();
+    setCapVoltages({});
+    if (level.solutionAnalog) {
+      setAnalogComponents(level.solutionAnalog.components.map((c) => ({ ...c })));
+      setAnalogWires(level.solutionAnalog.wires.map((w) => ({ ...w })));
+    }
+    if (level.solutionDigital) {
+      setDigitalComponents(level.solutionDigital.components.map((c) => ({ ...c })));
+      setDigitalWires(level.solutionDigital.wires.map((w) => ({ ...w })));
+    }
+    if (level.solutionAssembly) {
+      setAssemblyCode(level.solutionAssembly);
+    }
+    soundFx.playWireSnap();
+  };
+
+  const campaignLevels = useMemo(
+    () => LEVELS.filter((l) => l.objective.kind !== 'sandbox'),
+    []
+  );
+  const completedCount = campaignLevels.filter((l) => scores[l.id]?.completed).length;
+  const currentCampaignIdx = campaignLevels.findIndex((l) => l.id === level.id);
+  const nextCampaignLevel =
+    currentCampaignIdx >= 0 && currentCampaignIdx < campaignLevels.length - 1
+      ? campaignLevels[currentCampaignIdx + 1]
+      : null;
+
+  const selectedAnalog =
+    level.engine === 'analog'
+      ? analogComponents.find((c) => c.id === selectedId) ?? null
+      : null;
+  const selectedDigital =
+    level.engine === 'digital'
+      ? digitalComponents.find((c) => c.id === selectedId) ?? null
+      : null;
+
+  /* ---------- RENDER TITLE SCREEN ---------- */
+  if (screen === 'title') {
+    return (
+      <TitleScreen
+        lang={lang}
+        onToggleLang={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
+        onStartCampaign={() => {
+          // Resume first uncompleted campaign level
+          const nextIncomplete =
+            campaignLevels.find((l) => !scores[l.id]?.completed) ?? campaignLevels[0];
+          switchLevel(nextIncomplete.id);
+          setScreen('playing');
+        }}
+        onStartAcademy={() => {
+          setAcademyMode(true);
+          setScreen('playing');
+          setShowTechTree(true);
+        }}
+        onOpenSandbox={() => {
+          switchLevel('sandbox-analog');
+          setScreen('playing');
+        }}
+        completedCount={completedCount}
+        totalCampaignCount={campaignLevels.length}
+      />
+    );
+  }
+
+  /* ---------- COMPUTED LIVE TELEMETRY FOR OSCILLOSCOPE ---------- */
+  const scopeTarget =
+    selectedAnalog ??
+    analogComponents.find((c) => c.type === 'probe_out') ??
+    analogComponents.find((c) => c.type === 'bulb') ??
+    analogComponents[0];
+  const scopeCompRes =
+    scopeTarget && analogSim ? analogSim.components[scopeTarget.id] : undefined;
+  const scopeVoltage = scopeTarget
+    ? scopeTarget.type === 'probe_out'
+      ? (scopeCompRes?.measuredValue ?? 0)
+      : Math.abs(scopeCompRes?.voltageDrop ?? 0)
+    : 0;
+  const scopeCurrent = scopeCompRes?.current ?? 0;
+
+  const chapterMeta = CHAPTERS.find((c) => c.id === level.chapterId);
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col overflow-hidden bg-[#0e151b] text-[#f3efe6]"
+      data-testid="game-shell"
+    >
+      {/* ==================== TOP COMPACT GAMEPLAY HUD BAR ==================== */}
+      <div className="h-13 shrink-0 px-3 md:px-4 flex items-center justify-between gap-3 bg-[#131c24] border-b border-[#243240]">
+        {/* Left: Tech Tree + Current Level Title */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowTechTree(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#1c2834] hover:bg-[#253545] text-[#faf6ee] border border-[#304254] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <MapIcon className="w-3.5 h-3.5 text-[#e0a84b]" />
+            <span>{lang === 'zh' ? '科技树' : 'Tech Tree'}</span>
+          </button>
+
+          <div className="min-w-0 flex items-baseline gap-2 truncate">
+            <span className="font-mono text-xs font-bold text-[#e0a84b] shrink-0">
+              {level.code}
+            </span>
+            <h1 className="text-sm font-bold text-[#faf6ee] truncate">
+              {level.title[lang]}
+            </h1>
+            <span className="hidden xl:inline text-xs text-[#94a3b8] truncate">
+              · {chapterMeta?.schoolStage[lang]}
+            </span>
+          </div>
+        </div>
+
+        {/* Center/Right Primary Simulation & Utility Actions */}
+        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+          {level.engine === 'digital' &&
+            digitalComponents.some((c) => c.type === 'delay') && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (digitalSim) {
+                    setDelayStates(digitalSim.nextDelayStates);
+                    soundFx.playSwitchClick();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#3b1d5e] hover:bg-[#4c267a] text-[#e9d5ff] border border-[#7e22ce]/60 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>{lang === 'zh' ? '单步时钟' : 'Step Clock'}</span>
+              </button>
+            )}
+
+          {level.objective.kind !== 'sandbox' && (
+            <button
+              type="button"
+              onClick={handleVerify}
+              data-testid="verify-button"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] rounded-md shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{lang === 'zh' ? '验证测试' : 'Verify'}</span>
+            </button>
+          )}
+
+          {level.engine !== 'assembly' && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              aria-label={lang === 'zh' ? '撤销' : 'Undo'}
+              className="p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => loadLevelData(levelId)}
+            aria-label={lang === 'zh' ? '重置本关' : 'Reset Level'}
+            className="p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] rounded-md cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowCodex(true)}
+            aria-label={lang === 'zh' ? '原理百科' : 'Codex'}
+            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#cbd5e1] hover:text-white bg-[#1b2630] border border-[#2c3c4c] rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#e0a84b]" />
+            <span>{lang === 'zh' ? '百科' : 'Codex'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
+            aria-label={lang === 'zh' ? 'Switch to English' : '切换中文'}
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-[#cbd5e1] hover:text-white bg-[#1b2630] border border-[#2c3c4c] rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{lang === 'zh' ? '中' : 'EN'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileDeckOpen((o) => !o)}
+            aria-label={lang === 'zh' ? '任务与仪表盘' : 'Instruments & Mission'}
+            className="lg:hidden p-2 text-[#e0a84b] bg-[#1b2630] border border-[#2c3c4c] rounded-md cursor-pointer"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMuted((prev) => {
+                soundFx.muted = !prev;
+                return !prev;
+              });
+            }}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            className="hidden sm:inline-flex p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] rounded-md cursor-pointer"
+          >
+            {muted ? (
+              <VolumeX className="w-3.5 h-3.5" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setScreen('paused')}
+            aria-label={lang === 'zh' ? '暂停' : 'Pause'}
+            className="p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] rounded-md cursor-pointer"
+          >
+            <Pause className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* ==================== MAIN SPLIT STAGE + INSTRUMENT DECK ==================== */}
+      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        {/* Main Interactive Stage */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
+          {level.engine === 'assembly' ? (
+            <AssemblyIdeView
+              key={level.id}
+              level={level}
+              lang={lang}
+              code={assemblyCode}
+              onChangeCode={setAssemblyCode}
+              onVerify={handleVerify}
+            />
+          ) : (
+            <CircuitCanvas
+              engine={level.engine}
+              era={level.era}
+              analogComponents={analogComponents}
+              analogWires={analogWires}
+              analogSim={analogSim}
+              digitalComponents={digitalComponents}
+              digitalWires={digitalWires}
+              digitalSim={digitalSim}
+              selectedId={selectedId}
+              placingType={placingType}
+              deleteMode={deleteMode}
+              onSelectComponent={setSelectedId}
+              onToggleInteractive={handleToggleInteractive}
+              onMoveComponent={handleMoveComponent}
+              onAddWire={handleAddWire}
+              onDeleteWire={handleDeleteWire}
+              onDeleteComponent={handleDeleteComponent}
+              onPlaceComponent={handlePlaceComponent}
+              onHoverProbe={setHoverProbe}
+            />
+          )}
+
+          {/* Floating Multimeter Probe & Alert Bar (pointer-events-none over canvas) */}
+          {level.engine !== 'assembly' && (
+            <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+              {hoverProbe ? (
+                <div className="px-3 py-1.5 rounded bg-[#0c1319]/95 border border-[#38bdf8]/50 font-mono text-xs tabular-nums text-[#e2e8f0] shadow-lg">
+                  <span className="text-[#38bdf8] font-semibold">
+                    {hoverProbe.label}
+                  </span>
+                  {hoverProbe.voltage !== undefined && (
+                    <span className="ml-2.5 text-[#fbbf24]">
+                      {hoverProbe.voltage.toFixed(2)}V
+                    </span>
+                  )}
+                  {hoverProbe.current !== undefined && (
+                    <span className="ml-2.5 text-[#34d399]">
+                      {Math.abs(hoverProbe.current).toFixed(2)}A
+                    </span>
+                  )}
+                  {hoverProbe.bit !== undefined && (
+                    <span className="ml-2.5 text-[#22c55e] font-bold">
+                      BIT {hoverProbe.bit}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div />
+              )}
+
+              {(analogSim?.shortCircuit ||
+                analogSim?.anyBurnedOut ||
+                digitalSim?.hasCycle) && (
+                <div className="px-3 py-1.5 rounded bg-[#7f1d1d]/95 border border-[#ef4444] text-xs font-semibold text-[#fee2e2] flex items-center gap-1.5 shadow-lg">
+                  <AlertTriangle className="w-4 h-4 text-[#fca5a5]" />
+                  <span>
+                    {analogSim?.shortCircuit
+                      ? lang === 'zh'
+                        ? '警告：检测到电源短路过载！'
+                        : 'WARNING: Short Circuit Overload!'
+                      : analogSim?.anyBurnedOut
+                        ? lang === 'zh'
+                          ? '警告：电流超限，灯泡钨丝已烧毁！'
+                          : 'WARNING: Filament Burned Out!'
+                        : lang === 'zh'
+                          ? '警告：检测到零延迟组合逻辑循环依赖！'
+                          : 'WARNING: Zero-Delay Circular Dependency!'}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Bottom Unified Component Dock (Analog & Digital) */}
+          {level.engine !== 'assembly' && (
+            <div className="shrink-0 px-14 py-2 bg-[#131c24] border-t border-[#243240] flex items-center justify-center gap-1.5 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlacingType(null);
+                  setDeleteMode(false);
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
+                  !placingType && !deleteMode
+                    ? 'bg-[#e0a84b] text-[#11161b] border-[#e0a84b] font-semibold'
+                    : 'bg-[#1a2530] text-[#cbd5e1] border-[#2c3c4c] hover:border-[#64748b]'
+                }`}
+              >
+                {lang === 'zh' ? '连线 / 交互' : 'Wire / Select'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPlacingType(null);
+                  setDeleteMode((d) => !d);
+                }}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
+                  deleteMode
+                    ? 'bg-[#b91c1c] text-white border-[#ef4444]'
+                    : 'bg-[#1a2530] text-[#cbd5e1] border-[#2c3c4c] hover:border-[#64748b]'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{lang === 'zh' ? '拆除' : 'Cut'}</span>
+              </button>
+
+              <div className="w-px h-5 bg-[#2a3947] mx-1 shrink-0" />
+
+              {level.engine === 'analog'
+                ? (level.allowedAnalog ?? []).map((type) => {
+                    const active = placingType === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => {
+                          setDeleteMode(false);
+                          setPlacingType(active ? null : type);
+                        }}
+                        className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                          active
+                            ? 'bg-[#0284c7] text-white border-[#38bdf8]'
+                            : 'bg-[#1a2530] text-[#e2e8f0] border-[#2c3c4c] hover:border-[#e0a84b]'
+                        }`}
+                      >
+                        + {ANALOG_LABELS[type][lang]}
+                      </button>
+                    );
+                  })
+                : (level.allowedDigital ?? []).map((type) => {
+                    const active = placingType === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => {
+                          setDeleteMode(false);
+                          setPlacingType(active ? null : type);
+                        }}
+                        className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                          active
+                            ? 'bg-[#15803d] text-white border-[#22c55e]'
+                            : 'bg-[#1a2530] text-[#e2e8f0] border-[#2c3c4c] hover:border-[#22c55e]'
+                        }`}
+                      >
+                        + {DIGITAL_LABELS[type][lang]}
+                      </button>
+                    );
+                  })}
+            </div>
+          )}
+        </div>
+
+        {/* ==================== RIGHT CONCEPT, INSPECTOR & INSTRUMENT DECK ==================== */}
+        <aside
+          className={`${
+            mobileDeckOpen
+              ? 'fixed inset-y-13 right-0 z-30 w-80 shadow-2xl'
+              : 'hidden lg:flex lg:w-80 xl:w-[340px]'
+          } shrink-0 flex-col bg-[#111920] border-l border-[#243240] overflow-y-auto`}
+        >
+          <div className="p-4 space-y-5">
+            {/* Mission Brief */}
+            <section className="space-y-1.5">
+              <div className="text-[11px] font-medium text-[#e0a84b]">
+                {level.conceptTag[lang]}
+              </div>
+              <p className="text-xs text-[#94a3b8] leading-relaxed">
+                {level.storyBrief[lang]}
+              </p>
+              <div className="p-3 rounded-lg bg-[#16202a] border border-[#273847] text-xs text-[#faf6ee] leading-relaxed font-medium">
+                {level.taskPrompt[lang]}
+              </div>
+
+              {/* Latest Verification Diagnostic */}
+              {lastOutcome && !lastOutcome.passed && (
+                <div className="p-2.5 rounded-lg bg-[#2c1518] border border-[#991b1b] text-xs text-[#fecaca]">
+                  {lang === 'zh' ? lastOutcome.summaryZh : lastOutcome.summaryEn}
+                </div>
+              )}
+            </section>
+
+            {/* Selected Component Inspector */}
+            {selectedAnalog && (
+              <section className="p-3.5 rounded-lg bg-[#16202a] border border-[#2a3b4c] space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#faf6ee]">
+                    {ANALOG_LABELS[selectedAnalog.type][lang]} ({selectedAnalog.label ?? selectedAnalog.id})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {!selectedAnalog.locked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAnalogComponents((prev) =>
+                              prev.map((c) =>
+                                c.id === selectedAnalog.id
+                                  ? {
+                                      ...c,
+                                      rotation: (((c.rotation ?? 0) + 90) %
+                                        360) as 0 | 90 | 180 | 270,
+                                    }
+                                  : c
+                              )
+                            )
+                          }
+                          aria-label={lang === 'zh' ? '旋转元件' : 'Rotate'}
+                          className="p-1 text-[#cbd5e1] hover:text-white bg-[#1e2c3a] rounded cursor-pointer"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteComponent(selectedAnalog.id)}
+                          aria-label={lang === 'zh' ? '删除元件' : 'Delete'}
+                          className="p-1 text-[#fca5a5] hover:text-white bg-[#3b181d] rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {selectedAnalog.type === 'resistor' && (
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs font-mono tabular-nums text-[#cbd5e1]">
+                      <span>{lang === 'zh' ? '电阻阻值 R' : 'Resistance R'}</span>
+                      <span className="text-[#e0a84b]">
+                        {selectedAnalog.resistance ?? 10} Ω
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={100}
+                      step={1}
+                      value={selectedAnalog.resistance ?? 10}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setAnalogComponents((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedAnalog.id
+                              ? { ...c, resistance: val, label: `${val}Ω` }
+                              : c
+                          )
+                        );
+                      }}
+                      className="w-full accent-[#e0a84b]"
+                    />
+                  </label>
+                )}
+
+                {selectedAnalog.type === 'rheostat' && (
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs font-mono tabular-nums text-[#cbd5e1]">
+                      <span>{lang === 'zh' ? '滑片位置' : 'Wiper Position'}</span>
+                      <span className="text-[#e0a84b]">
+                        {Math.round((selectedAnalog.slider ?? 0.5) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={98}
+                      step={1}
+                      value={Math.round((selectedAnalog.slider ?? 0.5) * 100)}
+                      onChange={(e) => {
+                        const val = Number(e.target.value) / 100;
+                        setAnalogComponents((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedAnalog.id ? { ...c, slider: val } : c
+                          )
+                        );
+                      }}
+                      className="w-full accent-[#e0a84b]"
+                    />
+                  </label>
+                )}
+
+                {selectedAnalog.type === 'battery' && !selectedAnalog.locked && (
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs font-mono tabular-nums text-[#cbd5e1]">
+                      <span>{lang === 'zh' ? '电源电压' : 'Voltage'}</span>
+                      <span className="text-[#e0a84b]">
+                        {selectedAnalog.voltage ?? 6} V
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={24}
+                      step={1}
+                      value={selectedAnalog.voltage ?? 6}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setAnalogComponents((prev) =>
+                          prev.map((c) =>
+                            c.id === selectedAnalog.id
+                              ? { ...c, voltage: val, label: `${val}V` }
+                              : c
+                          )
+                        );
+                      }}
+                      className="w-full accent-[#e0a84b]"
+                    />
+                  </label>
+                )}
+
+                {(selectedAnalog.type === 'switch' ||
+                  selectedAnalog.type === 'spdt' ||
+                  selectedAnalog.type === 'probe_in') && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleInteractive(selectedAnalog.id)}
+                    className="w-full py-2 text-xs font-semibold bg-[#223242] hover:bg-[#2c4054] text-[#faf6ee] rounded cursor-pointer"
+                  >
+                    {lang === 'zh' ? '切换状态' : 'Toggle State'}
+                  </button>
+                )}
+              </section>
+            )}
+
+            {/* Digital Selected Gate Inspector + Microscopic CMOS X-Ray Peek! */}
+            {selectedDigital && (
+              <section className="p-3.5 rounded-lg bg-[#16202a] border border-[#2a3b4c] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#faf6ee]">
+                    {DIGITAL_LABELS[selectedDigital.type][lang]}
+                  </span>
+                  {!selectedDigital.locked && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteComponent(selectedDigital.id)}
+                      aria-label={lang === 'zh' ? '删除逻辑门' : 'Delete Gate'}
+                      className="p-1 text-[#fca5a5] bg-[#3b181d] rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {selectedDigital.type === 'nand' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowXRay(true)}
+                    data-testid="cmos-xray-button"
+                    className="w-full inline-flex items-center justify-center gap-2 py-2 text-xs font-semibold bg-[#2b2316] hover:bg-[#3a2f1d] text-[#f59e0b] border border-[#e0a84b]/50 rounded cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'zh'
+                        ? '微观透视：查看内部 4 管 CMOS'
+                        : 'CMOS X-Ray: View 4 MOSFETs'}
+                    </span>
+                  </button>
+                )}
+              </section>
+            )}
+
+            {/* Always-accessible CMOS X-Ray Peek button in Digital Era */}
+            {level.engine === 'digital' &&
+              digitalComponents.some((c) => c.type === 'nand') &&
+              selectedDigital?.type !== 'nand' && (
+                <button
+                  type="button"
+                  onClick={() => setShowXRay(true)}
+                  data-testid="cmos-xray-shortcut"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 text-xs font-medium bg-[#18222c] hover:bg-[#21303d] text-[#e0a84b] border border-[#2f4254] rounded-lg cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'zh'
+                      ? '微观透视 NAND 内部晶体管'
+                      : 'X-Ray NAND Gate Transistors'}
+                  </span>
+                </button>
+              )}
+
+            {/* Analog Live Oscilloscope & Multimeter */}
+            {level.engine === 'analog' && (
+              <section className="pt-1 border-t border-[#22313f]">
+                <OscilloscopePanel
+                  lang={lang}
+                  samples={scopeSamples}
+                  latestVoltage={scopeVoltage}
+                  latestCurrent={scopeCurrent}
+                  totalPower={analogSim?.totalPower ?? 0}
+                  channelLabel={scopeTarget?.label ?? 'CH1'}
+                  showDischarge={hasCapacitor}
+                  onDischarge={() => {
+                    transientRef.current = createTransientState();
+                    setCapVoltages({});
+                    setScopeSamples(new Array(48).fill(0));
+                  }}
+                />
+              </section>
+            )}
+
+            {/* Analog CMOS Truth Table for 2-15 / 2-16 */}
+            {liveAnalogCmosVerify?.analogTruthRows && (
+              <section className="pt-2 border-t border-[#22313f] space-y-2">
+                <div className="text-xs font-semibold text-[#cbd5e1]">
+                  {lang === 'zh' ? 'CMOS 四态电平核对' : 'CMOS Voltage Verification'}
+                </div>
+                <table className="w-full text-[11px] font-mono tabular-nums bg-[#0c1319] border border-[#202f3d] rounded overflow-hidden">
+                  <thead className="bg-[#15202b] text-[#94a3b8]">
+                    <tr>
+                      {Object.keys(liveAnalogCmosVerify.analogTruthRows[0].inputs).map(
+                        (k) => (
+                          <th key={k} className="px-2 py-1.5 text-center">
+                            {k}
+                          </th>
+                        )
+                      )}
+                      <th className="px-2 py-1.5 text-center">OUT(V)</th>
+                      <th className="px-2 py-1.5 text-center">EXP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1b2936]">
+                    {liveAnalogCmosVerify.analogTruthRows.map((row, idx) => (
+                      <tr
+                        key={idx}
+                        className={row.passed ? 'text-[#86efac]' : 'text-[#fca5a5]'}
+                      >
+                        {Object.values(row.inputs).map((v, j) => (
+                          <td key={j} className="px-2 py-1 text-center">
+                            {v ? '5V' : '0V'}
+                          </td>
+                        ))}
+                        <td className="px-2 py-1 text-center">
+                          {row.outputVoltage.toFixed(1)}V
+                        </td>
+                        <td className="px-2 py-1 text-center font-bold">
+                          {row.expectedBit ? '5V' : '0V'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {/* Digital Live Truth Table Verifier */}
+            {level.engine === 'digital' && liveDigitalVerify?.truthRows && (
+              <section className="pt-2 border-t border-[#22313f] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#cbd5e1]">
+                    {lang === 'zh' ? '真值表实时核对' : 'Live Truth Table'}
+                  </span>
+                  <span className="font-mono tabular-nums text-[11px] text-[#94a3b8]">
+                    {lang === 'zh' ? '成本' : 'Cost'} {liveDigitalVerify.cost} ·{' '}
+                    {lang === 'zh' ? '延迟' : 'Delay'} {liveDigitalVerify.metric}
+                  </span>
+                </div>
+                <table className="w-full text-[11px] font-mono tabular-nums bg-[#0c1319] border border-[#202f3d] rounded overflow-hidden">
+                  <thead className="bg-[#15202b] text-[#94a3b8]">
+                    <tr>
+                      {Object.keys(liveDigitalVerify.truthRows[0].inputs).map((k) => (
+                        <th key={k} className="px-2 py-1.5 text-center">
+                          {k}
+                        </th>
+                      ))}
+                      {Object.keys(liveDigitalVerify.truthRows[0].expected).map((k) => (
+                        <th key={k} className="px-2 py-1.5 text-center">
+                          {k}
+                        </th>
+                      ))}
+                      <th className="px-2 py-1.5 text-center">OK</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1b2936]">
+                    {liveDigitalVerify.truthRows.map((row, idx) => (
+                      <tr
+                        key={idx}
+                        className={row.passed ? 'text-[#86efac]' : 'text-[#cbd5e1]'}
+                      >
+                        {Object.values(row.inputs).map((v, j) => (
+                          <td key={j} className="px-2 py-1 text-center">
+                            {v}
+                          </td>
+                        ))}
+                        {Object.entries(row.expected).map(([k, exp]) => (
+                          <td key={k} className="px-2 py-1 text-center">
+                            {row.actual?.[k] ?? 0}
+                            <span className="text-[#64748b]">/{exp}</span>
+                          </td>
+                        ))}
+                        <td className="px-2 py-1 text-center font-bold">
+                          {row.passed ? '✓' : '×'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {/* 3-Level Progressive Hint Ladder */}
+            <section className="pt-2 border-t border-[#22313f] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#cbd5e1]">
+                  <HelpCircle className="w-3.5 h-3.5 text-[#e0a84b]" />
+                  <span>{lang === 'zh' ? '三级渐进提示' : 'Hint Ladder'}</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  {([1, 2, 3] as const).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setHintTier(hintTier === tier ? 0 : tier)}
+                      className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer ${
+                        hintTier === tier
+                          ? 'bg-[#e0a84b] text-[#11161b] font-bold'
+                          : 'bg-[#1a2530] text-[#94a3b8] hover:text-white'
+                      }`}
+                    >
+                      L{tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {hintTier > 0 && (
+                <div className="p-3 rounded-lg bg-[#16202a] border border-[#2a3b4c] space-y-2.5">
+                  <div className="text-xs font-bold text-[#e0a84b]">
+                    {level.hints[hintTier - 1].title[lang]}
+                  </div>
+                  <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                    {level.hints[hintTier - 1].body[lang]}
+                  </p>
+                  {hintTier === 3 &&
+                    level.objective.kind !== 'sandbox' && (
+                      <button
+                        type="button"
+                        data-testid="load-demo-solution"
+                        onClick={handleLoadReferenceSolution}
+                        className="w-full py-2 text-xs font-semibold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded cursor-pointer"
+                      >
+                        {lang === 'zh'
+                          ? '一键加载教学示范方案'
+                          : 'Load Reference Demo'}
+                      </button>
+                    )}
+                </div>
+              )}
+            </section>
+          </div>
+        </aside>
+      </div>
+
+      {/* ==================== MODALS ==================== */}
+      {showTechTree && (
+        <TechTreeModal
+          lang={lang}
+          currentLevelId={level.id}
+          academyMode={academyMode}
+          onToggleAcademy={() => setAcademyMode((a) => !a)}
+          scores={scores}
+          onSelectLevel={(id) => {
+            switchLevel(id);
+            setScreen('playing');
+          }}
+          onClose={() => setShowTechTree(false)}
+        />
+      )}
+
+      {showCodex && (
+        <CodexModal lang={lang} onClose={() => setShowCodex(false)} />
+      )}
+
+      {showXRay && (
+        <CmosXRayModal lang={lang} onClose={() => setShowXRay(false)} />
+      )}
+
+      {showLeapModal && (
+        <AbstractionLeapModal
+          lang={lang}
+          onEnterDigitalEra={() => {
+            setShowLeapModal(false);
+            switchLevel('3-03');
+            setScreen('playing');
+          }}
+        />
+      )}
+
+      {screen === 'gameover' && lastOutcome?.passed && (
+        <VictoryModal
+          lang={lang}
+          level={level}
+          cost={lastOutcome.cost}
+          metric={lastOutcome.metric}
+          summary={lang === 'zh' ? lastOutcome.summaryZh : lastOutcome.summaryEn}
+          hasNextLevel={Boolean(nextCampaignLevel)}
+          onNextLevel={() => {
+            if (nextCampaignLevel) {
+              switchLevel(nextCampaignLevel.id);
+              setScreen('playing');
+            }
+          }}
+          onReplay={() => setScreen('playing')}
+          onOpenTechTree={() => {
+            setScreen('playing');
+            setShowTechTree(true);
+          }}
+        />
+      )}
+
+      {screen === 'paused' && (
+        <PauseModal
+          lang={lang}
+          onResume={() => setScreen('playing')}
+          onRestart={() => {
+            loadLevelData(levelId);
+            setScreen('playing');
+          }}
+          onOpenTechTree={() => {
+            setScreen('playing');
+            setShowTechTree(true);
+          }}
+          onReturnTitle={() => setScreen('title')}
+        />
+      )}
+    </div>
+  );
+}
