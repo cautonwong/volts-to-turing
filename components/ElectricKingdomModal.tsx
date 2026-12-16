@@ -1,0 +1,555 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  ELECTRIC_DISTRICTS,
+  ELECTRIC_KINGDOM_CONCEPTS,
+  TIER_META,
+} from '@/lib/data/electricKingdomCatalog';
+import {
+  ALL_1000_CAMPAIGN_LEVELS,
+  getDistrictHandcraftedIds,
+  getLevelById,
+} from '@/lib/data/levels';
+import {
+  AcademicTier,
+  DistrictId,
+  Lang,
+  LevelScoreRecord,
+} from '@/lib/sim/types';
+import {
+  CheckCircle2,
+  Cpu,
+  Search,
+  Sparkles,
+  Star,
+  X,
+  Zap,
+} from 'lucide-react';
+
+interface ElectricKingdomModalProps {
+  lang: Lang;
+  currentLevelId: string;
+  scores: Record<string, LevelScoreRecord>;
+  onSelectLevel: (levelId: string) => void;
+  onClose: () => void;
+}
+
+export function ElectricKingdomModal({
+  lang,
+  currentLevelId,
+  scores,
+  onSelectLevel,
+  onClose,
+}: ElectricKingdomModalProps) {
+  const currentLvl = getLevelById(currentLevelId);
+  const [activeDistrictId, setActiveDistrictId] = useState<DistrictId>(
+    currentLvl.districtId ?? 'p00_what_is_electricity'
+  );
+  const [tierFilter, setTierFilter] = useState<'all' | AcademicTier>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandAllHandcrafted, setExpandAllHandcrafted] = useState(false);
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  // Grand 1,000-stage completion counter
+  const totalStages = ALL_1000_CAMPAIGN_LEVELS.length;
+  const completedTotal = useMemo(
+    () =>
+      ALL_1000_CAMPAIGN_LEVELS.filter((l) => Boolean(scores[l.id]?.completed))
+        .length,
+    [scores]
+  );
+  const totalPct = totalStages
+    ? Math.round((completedTotal / totalStages) * 100)
+    : 0;
+
+  // Per-district stats (60 parametric + N handcrafted)
+  const districtStats = useMemo(() => {
+    const map = new Map<
+      DistrictId,
+      {
+        done: number;
+        total: number;
+        handcraftedIds: string[];
+        handcraftedDone: number;
+        parametricDone: number;
+      }
+    >();
+
+    for (const d of ELECTRIC_DISTRICTS) {
+      const hIds = getDistrictHandcraftedIds(d.id);
+      const hDone = hIds.filter((id) => Boolean(scores[id]?.completed)).length;
+      const concepts = ELECTRIC_KINGDOM_CONCEPTS.filter(
+        (c) => c.districtId === d.id
+      );
+      let pDone = 0;
+      for (const c of concepts) {
+        for (const t of [1, 2, 3, 4] as AcademicTier[]) {
+          if (scores[c.tierLevelIds[t]]?.completed) pDone++;
+        }
+      }
+      map.set(d.id, {
+        done: hDone + pDone,
+        total: hIds.length + concepts.length * 4,
+        handcraftedIds: hIds,
+        handcraftedDone: hDone,
+        parametricDone: pDone,
+      });
+    }
+    return map;
+  }, [scores]);
+
+  const activeDistrict =
+    ELECTRIC_DISTRICTS.find((d) => d.id === activeDistrictId) ??
+    ELECTRIC_DISTRICTS[0];
+  const activeStats = districtStats.get(activeDistrict.id)!;
+
+  // Filtered concepts (either inside active district, or global search when query non-empty)
+  const visibleConcepts = useMemo(() => {
+    const pool = normalizedQuery
+      ? ELECTRIC_KINGDOM_CONCEPTS
+      : ELECTRIC_KINGDOM_CONCEPTS.filter(
+          (c) => c.districtId === activeDistrict.id
+        );
+    if (!normalizedQuery) return pool;
+    return pool.filter((c) => {
+      const hay = `${c.id} ${c.name.zh} ${c.name.en} ${c.phenomenon.zh} ${c.phenomenon.en}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    });
+  }, [activeDistrict.id, normalizedQuery]);
+
+  const visibleHandcrafted = useMemo(() => {
+    const ids = normalizedQuery
+      ? ELECTRIC_DISTRICTS.flatMap((d) => getDistrictHandcraftedIds(d.id))
+      : activeStats.handcraftedIds;
+    const levels = ids.map((id) => getLevelById(id));
+    if (!normalizedQuery) return levels;
+    return levels.filter((l) => {
+      const hay = `${l.code} ${l.title.zh} ${l.title.en} ${l.conceptTag.zh} ${l.conceptTag.en}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    });
+  }, [activeStats.handcraftedIds, normalizedQuery]);
+
+  const displayedHandcrafted = expandAllHandcrafted
+    ? visibleHandcrafted
+    : visibleHandcrafted.slice(0, 12);
+
+  const visibleTiers: AcademicTier[] =
+    tierFilter === 'all' ? [1, 2, 3, 4] : [tierFilter];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label={
+        lang === 'zh'
+          ? '电力之城 · 1,000 关世界地图'
+          : 'Electric City · 1,000-Stage World Map'
+      }
+      data-testid="electric-kingdom-modal"
+    >
+      <div className="w-full max-w-6xl h-[90vh] flex flex-col bg-[#0e161f] border border-[#2a3b4c] rounded-xl shadow-2xl overflow-hidden text-[#f3efe6]">
+        {/* ==================== HEADER BAR ==================== */}
+        <div className="shrink-0 px-5 py-3.5 bg-[#131f2b] border-b border-[#253646] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#1c2b3a] border border-[#e0a84b]/50 flex items-center justify-center shrink-0">
+              <Zap className="w-5 h-5 text-[#e0a84b]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-[#faf6ee] truncate">
+                {lang === 'zh'
+                  ? '电力之城 · 关于电的一切（1,000 关全景战役）'
+                  : 'Electric City · Everything About Electricity (1,000 Stages)'}
+              </h2>
+              <p className="text-xs text-[#94a3b8] truncate">
+                {lang === 'zh'
+                  ? '14 大电力街区 × 4 层学段独立选星（小学启蒙 / 初中探索 / 高中进阶 / 大学深造）+ 160 关手绘实验室'
+                  : '14 Districts × 4 Academic Star Tiers (Elem / Middle / High / Univ) + 160 Handcrafted Labs'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div
+              className="px-3 py-1.5 rounded-lg bg-[#0b131b] border border-[#243647] flex items-center gap-2.5"
+              data-testid="kingdom-total-progress"
+            >
+              <Sparkles className="w-4 h-4 text-[#fbbf24]" />
+              <div className="text-right">
+                <div className="text-[10px] text-[#94a3b8] leading-none">
+                  {lang === 'zh' ? '城市点亮进度' : 'City Illumination'}
+                </div>
+                <div className="font-mono text-xs font-bold tabular-nums text-[#faf6ee] mt-0.5">
+                  {completedTotal} / {totalStages}{' '}
+                  <span className="text-[#4ade80]">({totalPct}%)</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={lang === 'zh' ? '关闭电力之城地图' : 'Close Electric City Map'}
+              className="p-2 text-[#94a3b8] hover:text-white bg-[#1a2633] border border-[#2d3e50] rounded-lg cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* ==================== TIER FILTER & SEARCH BAR ==================== */}
+        <div className="shrink-0 px-5 py-2.5 bg-[#0c141c] border-b border-[#1e2d3b] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTierFilter('all')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                tierFilter === 'all'
+                  ? 'bg-[#e0a84b] text-[#0e151b] border-[#e0a84b]'
+                  : 'bg-[#15202b] text-[#cbd5e1] border-[#263747] hover:border-[#64748b]'
+              }`}
+            >
+              {lang === 'zh' ? '全部 4 学段' : 'All 4 Tiers'}
+            </button>
+            {([1, 2, 3, 4] as AcademicTier[]).map((t) => {
+              const info = TIER_META[t];
+              const active = tierFilter === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTierFilter(t)}
+                  data-testid={`kingdom-tier-filter-${t}`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                    active
+                      ? `${info.badgeBg} ${info.badgeText} ${info.border} ring-1 ring-white/20`
+                      : 'bg-[#15202b] text-[#94a3b8] border-[#263747] hover:text-white'
+                  }`}
+                >
+                  <Star className="w-3 h-3" />
+                  <span>
+                    {lang === 'zh'
+                      ? `${info.schoolZh} · ${info.zh}`
+                      : `${info.schoolEn} · T${t}`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                lang === 'zh'
+                  ? '搜索 1,000 关（如 欧姆 / 谐振 / 光伏 / 图灵）'
+                  : 'Search 1,000 stages (Ohm, RLC, Solar...)'
+              }
+              data-testid="kingdom-search-input"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#131e29] border border-[#263848] focus:border-[#38bdf8] rounded-md text-[#faf6ee] placeholder-[#64748b] outline-none"
+            />
+          </div>
+        </div>
+
+        {/* ==================== MAIN 2-COLUMN WORLD MAP ==================== */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {/* LEFT: 14 DISTRICTS RAIL */}
+          <aside
+            className="w-56 sm:w-68 shrink-0 bg-[#0b1219] border-r border-[#1e2d3b] overflow-y-auto p-2.5 space-y-1.5"
+            data-testid="kingdom-districts-list"
+          >
+            {ELECTRIC_DISTRICTS.map((d) => {
+              const st = districtStats.get(d.id)!;
+              const isSelected = !normalizedQuery && activeDistrict.id === d.id;
+              const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  data-testid={`kingdom-district-${d.id}`}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveDistrictId(d.id);
+                    setExpandAllHandcrafted(false);
+                  }}
+                  className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#172534] border-[#e0a84b]/70'
+                      : 'bg-[#101922] border-[#1c2a37] hover:border-[#32475c]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded text-[#091118] shrink-0"
+                        style={{ backgroundColor: d.accentHex }}
+                      >
+                        {d.code}
+                      </span>
+                      <span className="text-xs font-bold text-[#faf6ee] truncate">
+                        {d.name[lang]}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] tabular-nums text-[#94a3b8] shrink-0">
+                      {st.done}/{st.total}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-[#7c8ea3] mt-1">
+                    <span className="truncate">
+                      {d.street[lang]} · {d.guideName[lang]}
+                    </span>
+                    <span className="font-mono text-[#4ade80]">{pct}%</span>
+                  </div>
+                  <div className="mt-1.5 h-1 rounded-full bg-[#1b2936] overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(pct, st.done > 0 ? 4 : 0)}%`,
+                        backgroundColor: d.accentHex,
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </aside>
+
+          {/* RIGHT: DISTRICT CONCEPTS (4-STAR CARDS) + SIGNATURE HANDCRAFTED LABS */}
+          <main className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+            {/* Active District Hero Header (when not searching globally) */}
+            {!normalizedQuery ? (
+              <div
+                className="p-4 rounded-xl bg-[#131f2b] border border-[#253647] flex flex-wrap items-center justify-between gap-4"
+                style={{ borderLeftWidth: 4, borderLeftColor: activeDistrict.accentHex }}
+              >
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="px-2 py-0.5 text-[11px] font-mono font-bold rounded text-[#091118]"
+                      style={{ backgroundColor: activeDistrict.accentHex }}
+                    >
+                      {activeDistrict.code} · {activeDistrict.street[lang]}
+                    </span>
+                    <span className="text-xs text-[#94a3b8]">
+                      {lang === 'zh'
+                        ? `街区引导员：${activeDistrict.guideName.zh}`
+                        : `Guide: ${activeDistrict.guideName.en}`}
+                    </span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-[#faf6ee]">
+                    {activeDistrict.name[lang]}
+                  </h3>
+                  <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                    {activeDistrict.summary[lang]}
+                  </p>
+                </div>
+
+                <div className="text-right font-mono tabular-nums">
+                  <div className="text-lg font-bold text-[#faf6ee]">
+                    {activeStats.done} / {activeStats.total}
+                  </div>
+                  <div className="text-[11px] text-[#94a3b8]">
+                    {lang === 'zh'
+                      ? `60 关四学段实验${
+                          activeStats.handcraftedIds.length > 0
+                            ? ` + ${activeStats.handcraftedIds.length} 关手绘实验室`
+                            : ''
+                        }`
+                      : `60 Tiered Labs${
+                          activeStats.handcraftedIds.length > 0
+                            ? ` + ${activeStats.handcraftedIds.length} Handcrafted`
+                            : ''
+                        }`}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-[#94a3b8] flex items-center justify-between">
+                <span>
+                  {lang === 'zh'
+                    ? `全城搜索「${searchQuery}」：命中 ${visibleConcepts.length} 个概念（${visibleConcepts.length * visibleTiers.length} 关）+ ${visibleHandcrafted.length} 个手绘关卡`
+                    : `Citywide search "${searchQuery}": ${visibleConcepts.length} concepts + ${visibleHandcrafted.length} handcrafted stages`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[#38bdf8] hover:underline cursor-pointer"
+                >
+                  {lang === 'zh' ? '清除搜索' : 'Clear'}
+                </button>
+              </div>
+            )}
+
+            {/* Signature Handcrafted Circuit / Digital / Micro / CPU Labs Strip */}
+            {visibleHandcrafted.length > 0 && (
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#e0a84b] flex items-center gap-1.5">
+                    <Cpu className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'zh'
+                        ? `本街区经典手绘实验室（${visibleHandcrafted.length} 关 · 自由直达）`
+                        : `Signature Handcrafted Labs (${visibleHandcrafted.length})`}
+                    </span>
+                  </h4>
+                  {visibleHandcrafted.length > 12 && (
+                    <button
+                      type="button"
+                      onClick={() => setExpandAllHandcrafted((v) => !v)}
+                      className="text-xs text-[#38bdf8] hover:underline cursor-pointer"
+                    >
+                      {expandAllHandcrafted
+                        ? lang === 'zh'
+                          ? '收起'
+                          : 'Show Less'
+                        : lang === 'zh'
+                          ? `展开全部 ${visibleHandcrafted.length} 关`
+                          : `Show All ${visibleHandcrafted.length}`}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                  {displayedHandcrafted.map((lvl) => {
+                    const done = Boolean(scores[lvl.id]?.completed);
+                    const isCurrent = lvl.id === currentLevelId;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectLevel(lvl.id);
+                          onClose();
+                        }}
+                        className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'bg-[#213244] border-[#e0a84b]'
+                            : done
+                              ? 'bg-[#0c2317] border-[#22c55e]/45 hover:border-[#22c55e]'
+                              : 'bg-[#121c27] border-[#243546] hover:border-[#38bdf8]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-[10px] font-bold text-[#e0a84b]">
+                            {lvl.code}
+                          </span>
+                          {done && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#4ade80] shrink-0" />
+                          )}
+                        </div>
+                        <div className="text-xs font-semibold text-[#faf6ee] truncate mt-0.5">
+                          {lvl.title[lang]}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 15 Concept Cards × 4 Independent Academic Tier Stars */}
+            <section className="space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'zh'
+                    ? `四学段独立选星实验站（${visibleConcepts.length} 个核心概念 × ${visibleTiers.length} 颗星 · 全开放无锁链）`
+                    : `4-Tier Concept Stations (${visibleConcepts.length} concepts · Free Selection)`}
+                </span>
+              </h4>
+
+              {visibleConcepts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#64748b] bg-[#101822] border border-[#1e2d3b] rounded-lg">
+                  {lang === 'zh'
+                    ? '未找到匹配的概念关卡，请尝试其他关键词。'
+                    : 'No matching concepts found.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {visibleConcepts.map((concept, idx) => {
+                    const clearedStars = ([1, 2, 3, 4] as AcademicTier[]).filter(
+                      (t) => Boolean(scores[concept.tierLevelIds[t]]?.completed)
+                    ).length;
+
+                    return (
+                      <div
+                        key={concept.id}
+                        className="p-3.5 rounded-xl bg-[#121c27] border border-[#233446] hover:border-[#354d66] transition-colors flex flex-col justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] text-[#7c8ea3]">
+                              #{String(idx + 1).padStart(2, '0')} · {concept.id.toUpperCase()}
+                            </span>
+                            <span className="font-mono text-[11px] font-bold text-[#fbbf24]">
+                              ★ {clearedStars}/4
+                            </span>
+                          </div>
+                          <h5 className="text-sm font-bold text-[#faf6ee] mt-1">
+                            {concept.name[lang]}
+                          </h5>
+                          <p className="text-[11px] text-[#94a3b8] leading-snug mt-1">
+                            {concept.phenomenon[lang]}
+                          </p>
+                        </div>
+
+                        {/* 4 Independent Clickable Academic Tier Stars */}
+                        <div className="grid grid-cols-2 gap-1.5 pt-1">
+                          {visibleTiers.map((t) => {
+                            const lvlId = concept.tierLevelIds[t];
+                            const info = TIER_META[t];
+                            const done = Boolean(scores[lvlId]?.completed);
+                            const isCurrent = currentLevelId === lvlId;
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                data-testid={`kingdom-star-${lvlId}`}
+                                onClick={() => {
+                                  onSelectLevel(lvlId);
+                                  onClose();
+                                }}
+                                className={`flex items-center justify-between gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-all cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-[#2a3b4e] border-[#e0a84b] text-white'
+                                    : done
+                                      ? 'bg-[#0c2618] border-[#22c55e]/70 text-[#86efac]'
+                                      : `${info.badgeBg} ${info.border} ${info.badgeText} hover:brightness-125`
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1 truncate">
+                                  <Star
+                                    className={`w-3 h-3 shrink-0 ${
+                                      done ? 'fill-[#fbbf24] text-[#fbbf24]' : ''
+                                    }`}
+                                  />
+                                  <span className="truncate">
+                                    {lang === 'zh'
+                                      ? `${info.schoolZh}${info.zh}`
+                                      : `T${t} ${info.en}`}
+                                  </span>
+                                </span>
+                                {done && (
+                                  <CheckCircle2 className="w-3 h-3 text-[#4ade80] shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}

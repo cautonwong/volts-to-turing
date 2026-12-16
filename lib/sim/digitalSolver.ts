@@ -1298,3 +1298,41 @@ export function verifyDigitalSeq101(
   const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
   return { passed, hasCycle, outputs, gateCost, maxDelay };
 }
+
+/**
+ * 3-Phase BLDC Electronic Commutator verifier (Chapter 14 — Level 14-06):
+ * Verifies one-hot 3-phase stator energization U, V, W rotating 100 -> 010 -> 001 -> 100 -> 010 -> 001.
+ */
+export function verifyDigitalBldc3Phase(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  phases: string[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const expected = ['100', '010', '001', '100', '010', '001'];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const phases: string[] = [];
+
+  for (let tick = 0; tick < 6; tick++) {
+    const res = evaluateDigitalCircuit(components, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const getBit = (lbl: string): 0 | 1 => {
+      const c = components.find((x) => x.type === 'out_bit' && x.label === lbl);
+      return c ? (res.outputs[c.id] ?? 0) : 0;
+    };
+    phases.push(`${getBit('U')}${getBit('V')}${getBit('W')}`);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && phases.every((p, idx) => p === expected[idx]);
+  return { passed, hasCycle, phases, gateCost, maxDelay };
+}

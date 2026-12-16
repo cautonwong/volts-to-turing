@@ -296,4 +296,79 @@ export const CODEX_ENTRIES: CodexEntry[] = [
       en: 'Play Chapter 13 (Stages 13-01 to 13-07) to master Hillis’s Boolean, Turing Machine, and emergent automaton milestones.',
     },
   },
+  {
+    id: 'elec_atomic_origin',
+    era: 'workbench',
+    chapterTag: { zh: '电与电磁全景 · 支柱零', en: 'Electricity Panorama · Pillar 0' },
+    title: { zh: '〇、微观起源：原子、电子、能带与电磁波', en: '0. Micro-Origin: Atoms, Electrons, Bands & Waves' },
+    formula: 'q = n·e (e = 1.602×10⁻¹⁹ C)  ·  I = n·e·A·v_d  ·  c = f·λ',
+    summary: {
+      zh: '一切电现象始于原子核（质子 +e）与核外电子（-e）。金属零禁带形成自由电子海；电荷激发静电场，电子逆流漂移形成电流；电流生磁、变化磁场生电；硅晶硼磷掺杂诞生 PN 结；交变 E⊥B 自持传播化作光与无线电波。',
+      en: 'Electricity begins with protons (+e) and electrons (-e). Zero-gap metals form a free-electron sea; drifting electrons create current and magnetic fields; changing flux induces AC; doped silicon forms PN junctions; orthogonal E⊥B waves propagate at light speed c.',
+    },
+    realWorldNote: {
+      zh: '推荐实操：从第零篇（0-01 至 0-08）亲手电离钠原子、观察电子海漂移、旋转发电机与调谐麦克斯韦电磁波！',
+      en: 'Play Chapter 0 (Stages 0-01 to 0-08) to ionize Sodium, drive electron drift, spin an AC generator, and tune Maxwell waves!',
+    },
+  },
+  {
+    id: 'elec_em_theory',
+    era: 'breadboard',
+    chapterTag: { zh: '电与电磁全景 · 支柱一', en: 'Electricity Panorama · Pillar I' },
+    title: { zh: '一、电磁学与电路理论（场 · 路 · 传输线）', en: 'I. Electromagnetism, Circuits & Transmission Lines' },
+    formula: '∇×E = -∂B/∂t  ·  ∇×H = J + ∂D/∂t  ·  Z₀ = √(L’/C’)',
+    summary: {
+      zh: '涵盖静电场/恒定磁场（库仑、高斯、安培）、时变电磁场（法拉第感应与麦克斯韦方程组）、集总电路与磁路（KCL/KVL/暂态/磁阻），以及高频分布参数传输线与 50Ω 阻抗匹配。',
+      en: 'Spans electrostatics/magnetostatics, time-varying Faraday/Maxwell fields, lumped circuits & magnetic reluctance, and high-frequency 50Ω transmission-line impedance matching.',
+    },
+    realWorldNote: {
+      zh: '推荐实操：1-06 欧姆定律、2-06/2-07 基尔霍夫定律、14-01 传输线 50Ω 阻抗匹配。',
+      en: 'Play along in Stages 1-06, 2-06, 2-07, and 14-01 (50Ω Transmission Line Matching).',
+    },
+  },
+  {
+    id: 'elec_power_grid',
+    era: 'workbench',
+    chapterTag: { zh: '电与电磁全景 · 支柱二', en: 'Electricity Panorama · Pillar II' },
+    title: { zh: '二、电能形态与电力系统（DC/AC · 发输变配用）', en: 'II. DC/AC Power Forms & Continental Grids' },
+    formula: 'P_loss = I²·R_line = (P/U)²·R  ·  P_3φ = √3·U_L·I_L·cosφ',
+    summary: {
+      zh: '强电大动脉由直流（低/中压直流微网与 ±1100kV 特高压直流 HVDC）和交流（单相 220V 与三相 380V 工业动力）协同构成，覆盖发电、变电与一次装备、输配电与储能及微网智能调度。',
+      en: 'High-power arteries combine DC (48V/800V buses & UHVDC) and AC (single-phase & constant-power 3-phase) across generation, transformers/breakers, storage, and smart microgrid dispatch.',
+    },
+    realWorldNote: {
+      zh: '推荐实操：14-02 高压直流输电减损（HVDC）与 14-08 微电网风光储智能调度 BOSS。',
+      en: 'Play along in Stages 14-02 (HVDC Line Loss) and 14-08 (Smart Microgrid EMS Boss).',
+    },
+  },
+  {
+    id: 'elec_motors_drives',
+    era: 'breadboard',
+    chapterTag: { zh: '电与电磁全景 · 支柱三', en: 'Electricity Panorama · Pillar III' },
+    title: { zh: '三、电机与电磁驱动（发电 · 电动 · 执行器）', en: 'III. Generators, Motors & Electromagnetic Actuators' },
+    formula: 'E = 4.44·f·N·Φ_m  ·  n_s = 60f/p  ·  T = K_t·I',
+    summary: {
+      zh: '机电能量转换核心：交流同步/双馈与直流发电机把机械能化为电能；有刷直流、交流异步感应电机、永磁同步 PMSM / 无刷直流 BLDC 及步进/伺服/直线电机将电能化为精准机械动力；继电器/接触器/电磁阀实现电磁执行。',
+      en: 'Electromechanical conversion spans AC/DC generators, brushed DC, rugged induction motors, high-efficiency PMSM/BLDC drives (FOC vs 6-step), precision steppers/servos, and relays/solenoids.',
+    },
+    realWorldNote: {
+      zh: '推荐实操：14-04 隔离继电器、14-05 H 桥防直通互锁、14-06 三相无刷电机电子换向器。',
+      en: 'Play along in Stages 14-04, 14-05 (H-Bridge), and 14-06 (3-Phase BLDC Commutator).',
+    },
+  },
+  {
+    id: 'elec_power_semi',
+    era: 'pcb',
+    chapterTag: { zh: '电与电磁全景 · 支柱四', en: 'Electricity Panorama · Pillar IV' },
+    title: { zh: '四、电子器件与半导体（电力电子 · 隔离 · 信息 IC）', en: 'IV. Power Electronics, Isolation & Information ICs' },
+    formula: 'Buck: V_out = D·V_in  ·  E_g: Si(1.1eV) < SiC(3.3eV) < GaN(3.4eV)',
+    summary: {
+      zh: '三大子域联动：1) 电力电子（二极管/SCR、MOSFET/IGBT、第三代 SiC/GaN 与整流/逆变/斩波拓扑）；2) 强弱电隔离与门极驱动（光耦/数字隔离器）；3) 信息电子（R/L/C、传感器、模数混合芯片与数字 CPU/GPU/FPGA 及射频芯片）。',
+      en: 'Three synergistic tiers: power semiconductors (diodes/SCR, MOSFET/IGBT, SiC/GaN, rectifier/inverter/chopper), galvanic isolators & gate drivers, and information ICs (sensors, mixed-signal, CPU/FPGA, RF).',
+    },
+    realWorldNote: {
+      zh: '推荐实操：2-16 CMOS NAND、14-03 整流滤波电源、14-07 数字 PWM 斩波调压控制器。',
+      en: 'Play along in Stages 2-16 (CMOS NAND), 14-03 (Rectifier), and 14-07 (Digital PWM Chopper).',
+    },
+  },
 ];

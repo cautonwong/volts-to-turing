@@ -1,6 +1,7 @@
 import { runArc8IoTests, runArc8MazeTest } from './arc8Cpu';
 import {
   verifyDigitalAccum2Bit,
+  verifyDigitalBldc3Phase,
   verifyDigitalBothEdges,
   verifyDigitalConsecOnes,
   verifyDigitalCounter2Bit,
@@ -26,11 +27,15 @@ import {
   solveAnalogCircuit,
   verifyAnalogTruthTable,
 } from './mnaSolver';
+import { evaluateMicroLab } from './microPhysics';
+import { evaluateParametricPhysics } from './parametricPhysics';
 import {
   AnalogComponent,
   CircuitWire,
   DigitalComponent,
   GameLevel,
+  MicroLabState,
+  ParametricLabState,
   TruthTableRow,
 } from './types';
 
@@ -58,6 +63,8 @@ export interface LevelVerificationOutcome {
  */
 export function verifyLevel(params: {
   level: GameLevel;
+  microState?: MicroLabState;
+  parametricState?: ParametricLabState;
   analogComponents?: AnalogComponent[];
   analogWires?: CircuitWire[];
   analogTransientV?: Record<string, number>;
@@ -75,6 +82,35 @@ export function verifyLevel(params: {
       summaryEn: 'Sandbox mode — experiment freely with no fixed objective.',
       cost: 0,
       metric: 0,
+    };
+  }
+
+  /* ---------- MICRO-PHYSICS (ENGINE Q) VERIFICATIONS ---------- */
+  if (level.engine === 'micro' && level.microLabType) {
+    const res = evaluateMicroLab(
+      level.microLabType,
+      params.microState ?? level.initialMicro ?? {}
+    );
+    return {
+      passed: res.passed,
+      summaryZh: res.messageZh,
+      summaryEn: res.messageEn,
+      cost: level.benchmarkCost,
+      metric: res.metricValue,
+    };
+  }
+
+  /* ---------- PARAMETRIC ELECTRICAL PHYSICS (ENGINE P · 840 STAGES) ---------- */
+  if (level.engine === 'parametric' && level.parametricSpec) {
+    const pState = params.parametricState ??
+      level.initialParametric ?? { a: 0, b: 0, c: 0 };
+    const res = evaluateParametricPhysics(level.parametricSpec, pState);
+    return {
+      passed: res.passed,
+      summaryZh: res.summaryZh,
+      summaryEn: res.summaryEn,
+      cost: level.benchmarkCost,
+      metric: Math.max(1, Math.round(Math.abs(res.primaryValue) * 10)),
     };
   }
 
@@ -586,6 +622,121 @@ export function verifyLevel(params: {
           cost: comps.filter((c) => c.type === 'pmos' || c.type === 'nmos').length,
           metric: Math.round(maxStatic),
           analogTruthRows: res.rows,
+        };
+      }
+
+      case 'analog_hvdc_efficiency': {
+        const resistors = comps.filter((c) => c.type === 'resistor');
+        const rLine =
+          resistors.find((r) => r.id === 'r_line') ??
+          [...resistors].sort((a, b) => (a.resistance ?? 10) - (b.resistance ?? 10))[0];
+        const rLoad =
+          resistors.find((r) => r.id === 'r_load') ??
+          [...resistors].sort((a, b) => (b.resistance ?? 10) - (a.resistance ?? 10))[0];
+        if (!rLine || !rLoad || rLine.id === rLoad.id) {
+          return {
+            passed: false,
+            summaryZh: '请保留输电线内阻（R_line）与城市负荷电阻（R_load）。',
+            summaryEn: 'Requires both transmission line resistor (R_line) and city load resistor (R_load).',
+            cost,
+            metric: powerMetric,
+          };
+        }
+        const pLine = sim.components[rLine.id]?.power ?? 0;
+        const pLoad = sim.components[rLoad.id]?.power ?? 0;
+        const iLine = Math.abs(sim.components[rLine.id]?.current ?? 0);
+        const iLoad = Math.abs(sim.components[rLoad.id]?.current ?? 0);
+        const eff = pLoad + pLine > 0.01 ? pLoad / (pLoad + pLine) : 0;
+        const inSeries = iLine > 0.5 && Math.abs(iLine - iLoad) < 0.05;
+        const targetLoadW = obj.targetMin ?? 19.5;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          inSeries &&
+          pLoad >= targetLoadW &&
+          eff >= 0.88;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `高压直流输电验证通过！串接升压后城市受电 ${pLoad.toFixed(1)}W，线损仅 ${pLine.toFixed(2)}W，输电效率 ${(eff * 100).toFixed(1)}%！`
+            : !inSeries
+              ? '请将两节 12V 直流电源串联升压至 24V，再经输电线阻 R_line 向负荷 R_load 供电。'
+              : `当前负荷受电 ${pLoad.toFixed(1)}W（目标 ≥ ${targetLoadW.toFixed(1)}W），效率 ${(eff * 100).toFixed(1)}%。请串联两节电池升压！`,
+          summaryEn: ok
+            ? `HVDC transmission verified! Load receives ${pLoad.toFixed(1)}W with only ${pLine.toFixed(2)}W line loss (${(eff * 100).toFixed(1)}% efficiency)!`
+            : !inSeries
+              ? 'Wire both 12V sources in series for 24V HVDC bus feeding R_line and R_load in series.'
+              : `Load power is ${pLoad.toFixed(1)}W (target ≥ ${targetLoadW.toFixed(1)}W). Series-stack both batteries to step up bus voltage!`,
+          cost,
+          metric: Math.round(eff * 1000),
+        };
+      }
+
+      case 'analog_rectifier_filter': {
+        const bat = comps.find((c) => c.type === 'battery');
+        const diode = comps.find((c) => c.type === 'diode');
+        const cap = comps.find((c) => c.type === 'capacitor');
+        const outP = comps.find((c) => c.type === 'probe_out');
+        if (!bat || !diode || !cap || !outP) {
+          return {
+            passed: false,
+            summaryZh: '整流滤波电路需要电源、二极管、滤波电容与输出探针 OUT。',
+            summaryEn: 'Rectifier filter requires source, diode, smoothing capacitor, and OUT probe.',
+            cost,
+            metric: powerMetric,
+          };
+        }
+        // Phase 1: Forward half-cycle charging (+9V)
+        const fwdState = createTransientState();
+        let vEarly = 0;
+        let vLate = 0;
+        let fwdShort = false;
+        let diodeFwd = false;
+        for (let i = 0; i < 28; i++) {
+          const s = solveAnalogCircuit(comps, wires, fwdState, 0.05);
+          if (s.shortCircuit) fwdShort = true;
+          if (s.components[diode.id]?.conducting) diodeFwd = true;
+          const v = s.components[outP.id]?.measuredValue ?? 0;
+          if (i === 1) vEarly = v;
+          if (i === 27) vLate = v;
+        }
+        // Phase 2: Negative half-cycle (-9V) with charged capacitor -> diode must block back-feed!
+        const revComps = comps.map((c) =>
+          c.id === bat.id ? { ...c, voltage: -(c.voltage ?? 9) } : c
+        );
+        const revState = createTransientState();
+        revState.capacitorVoltages[cap.id] = vLate;
+        let revShort = false;
+        let revDiodeBlocked = true;
+        let vRevAfter = 0;
+        for (let i = 0; i < 6; i++) {
+          const s = solveAnalogCircuit(revComps, wires, revState, 0.05);
+          if (s.shortCircuit) revShort = true;
+          if (s.components[diode.id]?.conducting) revDiodeBlocked = false;
+          vRevAfter = s.components[outP.id]?.measuredValue ?? 0;
+        }
+        const ok =
+          !fwdShort &&
+          !revShort &&
+          diodeFwd &&
+          revDiodeBlocked &&
+          vLate >= (obj.targetMin ?? 6.5) &&
+          vEarly < vLate - 0.5 &&
+          vRevAfter >= (obj.targetMin ?? 6.5) - 0.8;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `半波整流与电容滤波验证全通过！正半周充至 ${vLate.toFixed(2)}V，负半周二极管反偏截断并由电容稳住 ${vRevAfter.toFixed(2)}V 直流母线！`
+            : !diodeFwd || vLate < (obj.targetMin ?? 6.5)
+              ? `正半周直流母线仅 ${vLate.toFixed(2)}V：请按 电源(+) → 二极管(A→K) → 限流电阻 → 电容(+) → GND 串联，OUT 接电容正端。`
+              : '负半周未能锁住母线电压：请检查二极管是否正向串接在电源与滤波电容之间以阻断反灌。',
+          summaryEn: ok
+            ? `Rectifier & capacitor filter verified! Charged to ${vLate.toFixed(2)}V and held ${vRevAfter.toFixed(2)}V during negative half-cycle!`
+            : !diodeFwd || vLate < (obj.targetMin ?? 6.5)
+              ? `Forward bus reached only ${vLate.toFixed(2)}V: wire Source(+) → Diode(A→K) → R → Cap(+) → GND with OUT on Cap(+).`
+              : 'Reverse half-cycle drained the bus: ensure the diode blocks reverse flow from the capacitor.',
+          cost,
+          metric: Math.round(vLate * 10),
         };
       }
 
@@ -1266,6 +1417,26 @@ export function verifyLevel(params: {
           : res.passed
             ? `1-0-1 Sequence FSM verified! Every pattern captured [${res.outputs.join(',')}].`
             : `Got [${res.outputs.join(',')}], expected [0,0,1,0,1,0,0,1]. Chain 2 DELAYs and compute IN AND NOT(D1) AND D2.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_bldc_3phase') {
+      const res = verifyDigitalBldc3Phase(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `三相无刷电机电子换向器验证通过！定子 U→V→W 旋转磁场严格按 [${res.phases.join(' → ')}] 轮转！`
+            : `换向序列 [${res.phases.join(' → ')}] 不匹配（目标 100→010→001→100→010→001）：用 1 个 NOR + 2 级 DELAY 构建自启动三相环形分配器！`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `3-Phase BLDC Commutator verified! Rotating stator phases [${res.phases.join(' → ')}]!`
+            : `Got [${res.phases.join(' → ')}], expected 100→010→001→100→010→001. Build a self-starting ring with 1 NOR + 2 DELAYs!`,
         cost: res.gateCost,
         metric: res.maxDelay,
         hasCycle: res.hasCycle,

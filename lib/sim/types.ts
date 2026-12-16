@@ -6,7 +6,123 @@ export interface BiText {
 }
 
 export type EraTheme = 'workbench' | 'breadboard' | 'pcb';
-export type EngineType = 'analog' | 'digital' | 'assembly';
+export type EngineType = 'micro' | 'analog' | 'digital' | 'assembly' | 'parametric';
+
+export type AcademicTier = 1 | 2 | 3 | 4; // 1=小学启蒙, 2=初中探索, 3=高中进阶, 4=大学深造
+
+export type DistrictId =
+  | 'p00_what_is_electricity'
+  | 'p01_static_charge'
+  | 'p02_dc_circuits'
+  | 'p03_electrochem_power'
+  | 'p04_magnetism'
+  | 'p05_motors'
+  | 'p06_ac_grid'
+  | 'p07_power_electronics'
+  | 'p08_analog_electronics'
+  | 'p09_signals_comms'
+  | 'p10_sensors_actuators'
+  | 'p11_digital_computers'
+  | 'p12_microelectronics'
+  | 'p13_frontiers';
+
+export type ParametricFormulaKind =
+  | 'ohm_dc'           // V, R, R_int -> I, P, V_load
+  | 'capacitor_geo'    // Area A, gap d, eps_r -> C, E_stored
+  | 'coulomb_force'    // q1, q2, r -> F, E_field
+  | 'resistivity_wire' // rho_idx, L, S -> R, I
+  | 'electrochem_cell' // E0, r_int, R_load -> I, V_term, eff
+  | 'faraday_emf'      // N, B, freq -> E_peak, V_rms
+  | 'transformer_ac'   // V1, N1, N2 -> V2, I2_ratio
+  | 'motor_drive'      // V_in, K_e, load_torque -> rpm, I_arm, eff
+  | 'hv_transmission'  // P_mw, V_kv, R_line -> I_line, P_loss, eff
+  | 'rlc_resonance'    // L_mH, C_uF, f_hz -> f0, X_net, gain
+  | 'buck_pwm'         // V_in, duty, R_load -> V_out, I_out, P_out
+  | 'solar_mppt'       // irradiance, v_oper, temp -> I_pv, P_pv, mppt_ratio
+  | 'rc_transient'     // R_k, C_uF, t_ms -> tau, V_c, pct
+  | 'opamp_gain'       // R_in, R_f, V_in -> gain, V_out
+  | 'nyquist_sample'   // f_sig, f_sample, bits -> ratio, snr_db, aliased
+  | 'sensor_bridge'    // env_val, r_ref, v_cc -> r_sens, v_out
+  | 'cmos_power'       // v_dd, freq_mhz, c_pf -> p_dyn, delay_ns
+  | 'photon_quantum';  // bandgap_ev, temp_k, freq_ghz -> lambda_nm, supercond, energy
+
+export interface ParametricControlSpec {
+  key: 'a' | 'b' | 'c';
+  label: BiText;
+  unit: string;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface ParametricLabSpec {
+  districtId: DistrictId;
+  formulaKind: ParametricFormulaKind;
+  formulaText: string;
+  phenomenonGoal: BiText; // Kid-friendly Tier 1 description
+  controls: [ParametricControlSpec, ParametricControlSpec, ParametricControlSpec];
+  primaryLabel: BiText;
+  primaryUnit: string;
+  targetMin: number;
+  targetMax: number;
+  secondaryLabel?: BiText;
+  secondaryUnit?: string;
+  secondaryMin?: number;
+  secondaryMax?: number;
+  accentHex: string;
+}
+
+export interface ParametricLabState {
+  a: number;
+  b: number;
+  c: number;
+}
+
+/* ===================== MICRO-PHYSICS (ENGINE Q) TYPES ===================== */
+
+export type MicroLabType =
+  | 'atom_charge'
+  | 'band_conductor'
+  | 'coulomb_field'
+  | 'electron_drift'
+  | 'oersted_solenoid'
+  | 'faraday_induction'
+  | 'pn_junction'
+  | 'maxwell_wave';
+
+export interface MicroLabState {
+  // 0-01 atom_charge
+  protons?: number;
+  electrons?: number;
+  // 0-02 band_conductor
+  material?: 'insulator' | 'semiconductor' | 'conductor';
+  fieldStrength?: number; // V/m (0..10)
+  temperatureK?: number; // K (100..600)
+  // 0-03 coulomb_field
+  q1?: number; // uC (-5..+5)
+  q2?: number; // uC (-5..+5)
+  distance?: number; // m (0.8..5.0)
+  // 0-04 electron_drift
+  voltage?: number; // V (0..12)
+  lengthFactor?: number; // 0.5..3.0
+  tempScattering?: number; // 1.0..4.0
+  // 0-05 oersted_solenoid
+  current?: number; // A (-6..+6)
+  turns?: number; // 10..100
+  coreType?: 'air' | 'iron';
+  // 0-06 faraday_induction
+  omega?: number; // rad/s (0..120)
+  coilTurns?: number; // 5..50
+  magnetB?: number; // T (0.2..1.5)
+  // 0-07 pn_junction
+  pDoping?: number; // 0..5
+  nDoping?: number; // 0..5
+  biasVoltage?: number; // V (-3.0..+2.0)
+  // 0-08 maxwell_wave
+  frequencyMHz?: number; // MHz (10..200)
+  permittivity?: number; // relative epsilon_r (1.0..4.0)
+  amplitude?: number; // 1..10
+}
 
 /* ===================== ANALOG MNA TYPES ===================== */
 
@@ -213,6 +329,8 @@ export interface LevelObjectiveCheck {
     | 'analog_relay_not'
     | 'analog_cmos_not'
     | 'analog_cmos_nand'
+    | 'analog_hvdc_efficiency'
+    | 'analog_rectifier_filter'
     | 'digital_truth_table'
     | 'digital_delay_1tick'
     | 'digital_pulse_stretch'
@@ -233,6 +351,9 @@ export interface LevelObjectiveCheck {
     | 'digital_scott_cell'
     | 'digital_stepper_4phase'
     | 'digital_seq_101'
+    | 'digital_bldc_3phase'
+    | 'micro_physics'
+    | 'parametric_physics'
     | 'assembly_io'
     | 'assembly_maze'
     | 'sandbox';
@@ -275,6 +396,16 @@ export interface GameLevel {
     components: DigitalComponent[];
     wires: CircuitWire[];
   };
+  microLabType?: MicroLabType;
+  initialMicro?: MicroLabState;
+  solutionMicro?: MicroLabState;
+  parametricSpec?: ParametricLabSpec;
+  initialParametric?: ParametricLabState;
+  solutionParametric?: ParametricLabState;
+  districtId?: DistrictId;
+  conceptId?: string;
+  conceptName?: BiText;
+  tier?: AcademicTier;
   starterAssembly?: string;
   solutionAssembly?: string;
   mazePreset?: {

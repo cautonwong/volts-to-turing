@@ -1,4 +1,4 @@
-import { ChapterMeta, GameLevel } from '../sim/types';
+import { ChapterMeta, DistrictId, GameLevel } from '../sim/types';
 import { EXPANSION_LEVELS } from './levelsExpansion';
 import { EXPANSION_LEVELS_W2 } from './levelsExpansionWave2';
 import { EXPANSION_LEVELS_W3 } from './levelsExpansionWave3';
@@ -6,8 +6,27 @@ import { EXPANSION_LEVELS_W4 } from './levelsExpansionWave4';
 import { EXPANSION_LEVELS_W5 } from './levelsExpansionWave5';
 import { CLASSIC_BOOKS_LEVELS_A } from './levelsClassicBooksA';
 import { CLASSIC_BOOKS_LEVELS_B } from './levelsClassicBooksB';
+import { ELECTRICITY_ALL_LEVELS } from './levelsElectricityAll';
+import { MICRO_ORIGIN_LEVELS } from './levelsMicroOrigin';
+import {
+  ELECTRIC_DISTRICTS,
+  ELECTRIC_KINGDOM_LEVELS,
+} from './electricKingdomCatalog';
 
 export const CHAPTERS: ChapterMeta[] = [
+  {
+    id: 0,
+    title: { zh: '第零篇：原子、电子与电磁场', en: 'Chapter 0: Atoms, Electrons & EM Fields' },
+    schoolStage: { zh: '微观起源 · 关于电的一切 · 8 关', en: 'Micro-Physics Origin · 8 Stages' },
+    era: 'workbench',
+    engine: 'micro',
+    totalGddLevels: 8,
+    storySceneId: 'ch0_intro',
+    summary: {
+      zh: '一切电现象的真正起点！深入原子核与电子壳层，亲手电离价电子、对比能带自由电子海、调制库仑静电场、观测电子逆流漂移、体验电生磁与磁生电、掺杂硅 PN 结并激发麦克斯韦电磁波！',
+      en: 'The true origin of electricity! Ionize valence electrons, explore band gaps & the free-electron sea, tune Coulomb fields, watch electron drift, build solenoids & AC generators, dope PN junctions, and launch Maxwell waves!',
+    },
+  },
   {
     id: 1,
     title: { zh: '第一篇：电学启蒙篇', en: 'Chapter 1: Foundations of Electricity' },
@@ -181,6 +200,19 @@ export const CHAPTERS: ChapterMeta[] = [
       en: 'Master Hillis’s core abstractions: Tinkertoy Tic-Tac-Toe Logic, Hamming Parity, 1-0-1 FSM, Parallel Carry Lookahead, Turing Machine Tape Adder, Collatz Steps, and Rule-60 Cellular Automaton!',
     },
   },
+  {
+    id: 14,
+    title: { zh: '第十四篇：关于电的一切 · 电磁全景篇', en: 'Chapter 14: Everything About Electricity' },
+    schoolStage: { zh: '强电 · 电机 · 电力电子 · 8 关', en: 'EM · Power Grid · Motors · Power IC · 8 Stages' },
+    era: 'breadboard',
+    engine: 'analog',
+    totalGddLevels: 8,
+    storySceneId: 'ch14_intro',
+    summary: {
+      zh: '横跨“关于电的一切”四大工程体系：50Ω 传输线匹配、特高压直流输电减损、交流整流滤波、强弱电隔离继电器、H 桥防直通、三相无刷 BLDC 换向器、数字 PWM 斩波与微电网风光储智能调度！',
+      en: 'Span all 4 pillars of electricity: 50Ω matching, HVDC line efficiency, AC rectifier filtering, galvanic isolation, H-bridge interlock, 3-phase BLDC commutation, digital PWM chopping, and smart microgrid EMS!',
+    },
+  },
 ];
 
 // Reusable 9x7 Maze grid for Level 7-06 (0=floor, 1=wall, 2=exit)
@@ -195,6 +227,9 @@ export const MAZE_LEVEL_GRID: number[][] = [
 ];
 
 export const LEVELS: GameLevel[] = [
+  /* ======================= CHAPTER 0: MICRO-PHYSICS ORIGIN ======================= */
+  ...MICRO_ORIGIN_LEVELS,
+
   /* ======================= CHAPTER 1: ANALOG WORKBENCH ======================= */
   {
     id: '1-01',
@@ -1714,6 +1749,9 @@ turn_left:
   ...CLASSIC_BOOKS_LEVELS_A,
   ...CLASSIC_BOOKS_LEVELS_B,
 
+  /* ======================= CHAPTER 14: EVERYTHING ABOUT ELECTRICITY ======================= */
+  ...ELECTRICITY_ALL_LEVELS,
+
   /* ======================= SANDBOXES ======================= */
   {
     id: 'sandbox-analog',
@@ -1848,6 +1886,32 @@ turn_left:
   },
 ];
 
+/** All 1,000 playable campaign stages: 160 handcrafted + 840 Electric Kingdom parametric labs */
+export const ALL_1000_CAMPAIGN_LEVELS: GameLevel[] = [
+  ...LEVELS.filter((l) => l.objective.kind !== 'sandbox'),
+  ...ELECTRIC_KINGDOM_LEVELS,
+];
+
+const LEVEL_BY_ID_MAP = new Map<string, GameLevel>();
+for (const lvl of LEVELS) {
+  LEVEL_BY_ID_MAP.set(lvl.id, lvl);
+}
+for (const lvl of ELECTRIC_KINGDOM_LEVELS) {
+  LEVEL_BY_ID_MAP.set(lvl.id, lvl);
+}
+
 export function getLevelById(id: string): GameLevel {
-  return LEVELS.find((l) => l.id === id) ?? LEVELS[0];
+  return LEVEL_BY_ID_MAP.get(id) ?? LEVELS[0];
+}
+
+const DIGITAL_COMPUTER_HANDCRAFTED_IDS = LEVELS.filter(
+  (l) => l.objective.kind !== 'sandbox' && l.chapterId >= 3 && l.chapterId <= 13
+).map((l) => l.id);
+
+export function getDistrictHandcraftedIds(districtId: DistrictId): string[] {
+  if (districtId === 'p11_digital_computers') {
+    return DIGITAL_COMPUTER_HANDCRAFTED_IDS;
+  }
+  const d = ELECTRIC_DISTRICTS.find((item) => item.id === districtId);
+  return d ? d.handcraftedIds : [];
 }

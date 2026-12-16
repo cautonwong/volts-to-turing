@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import Image from 'next/image';
 import titleKeyArt from '@/src/assets/images/title_key_art_1797384013992.jpg';
 import { Lang } from '@/lib/sim/types';
-import { Globe, Play, GraduationCap, Wrench } from 'lucide-react';
+import { Globe, Play, GraduationCap, Wrench, Network, Zap } from 'lucide-react';
 
 interface TitleScreenProps {
   lang: Lang;
@@ -12,6 +12,8 @@ interface TitleScreenProps {
   onStartCampaign: () => void;
   onStartAcademy: () => void;
   onOpenSandbox: () => void;
+  onOpenAtlas: () => void;
+  onOpenKingdom: () => void;
   completedCount: number;
   totalCampaignCount: number;
 }
@@ -22,6 +24,8 @@ export default function TitleScreen({
   onStartCampaign,
   onStartAcademy,
   onOpenSandbox,
+  onOpenAtlas,
+  onOpenKingdom,
   completedCount,
   totalCampaignCount,
 }: TitleScreenProps) {
@@ -68,8 +72,26 @@ export default function TitleScreen({
         />
       </div>
 
-      {/* Top-right minimal language toggle */}
-      <div className="absolute top-6 right-8 z-20 flex items-center gap-3">
+      {/* Top-right Electric City 1000-Stage Map, Electricity Atlas & language toggle */}
+      <div className="absolute top-6 right-8 z-20 flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenKingdom}
+          data-testid="title-open-kingdom"
+          className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold tracking-wide text-[#0e151b] bg-[#e0a84b] hover:bg-[#ebb75d] border border-[#f5c76e] rounded-md shadow-md transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <Zap className="w-3.5 h-3.5 fill-current" />
+          <span>{lang === 'zh' ? '电力之城 · 1,000 关' : 'Electric City · 1,000'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenAtlas}
+          data-testid="title-open-atlas"
+          className="flex items-center gap-2 px-3.5 py-2 text-xs font-medium tracking-wide text-[#faf6ee] bg-[#142332]/90 border border-[#38bdf8]/45 rounded-md hover:border-[#38bdf8] hover:bg-[#192f42] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          <Network className="w-3.5 h-3.5 text-[#38bdf8]" />
+          <span>{lang === 'zh' ? '关于电的一切 · 全景图谱' : 'Electricity Atlas'}</span>
+        </button>
         <button
           type="button"
           onClick={onToggleLang}
@@ -162,8 +184,8 @@ export default function TitleScreen({
               style={{ textWrap: 'balance' }}
             >
               {lang === 'zh'
-                ? '从一节电池、钨丝灯泡与 4 管 CMOS 晶体管出发，亲手跨越数字抽象鸿沟，造出并编程你的第一台 8 位计算机。'
-                : 'Start with a single battery and tungsten lamp, forge a 4-MOSFET CMOS NAND gate, cross the digital leap, and program your own 8-bit CPU.'}
+                ? '关于电的一切 · 14 大电力街区 1,000 关全学段互动仿真！从一颗原子的电子出发，贯通静电、直流、电网、电机、模电、传感器与图灵机。'
+                : 'Everything About Electricity — 14 Districts & 1,000 Interactive Stages! From atomic electrons through grids, motors, analog, and sensors to an 8-bit Turing CPU.'}
             </p>
 
             {completedCount > 0 && (

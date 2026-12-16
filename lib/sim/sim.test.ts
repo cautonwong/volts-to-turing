@@ -7,7 +7,19 @@ import {
 } from './mnaSolver';
 import { evaluateDigitalCircuit } from './digitalSolver';
 import { assembleArc8, runArc8IoTests, runArc8MazeTest } from './arc8Cpu';
-import { CHAPTERS, LEVELS, MAZE_LEVEL_GRID, getLevelById } from '../data/levels';
+import {
+  ALL_1000_CAMPAIGN_LEVELS,
+  CHAPTERS,
+  LEVELS,
+  MAZE_LEVEL_GRID,
+  getDistrictHandcraftedIds,
+  getLevelById,
+} from '../data/levels';
+import {
+  ELECTRIC_DISTRICTS,
+  ELECTRIC_KINGDOM_CONCEPTS,
+  ELECTRIC_KINGDOM_LEVELS,
+} from '../data/electricKingdomCatalog';
 import { verifyLevel } from './levelChecker';
 
 test('MNA Engine A: Ohm’s Law exact current and power calculation', () => {
@@ -324,11 +336,48 @@ test('4 Classic CS Masterbooks (Ch. 10–13): CODE, Nand2Tetris, But How Do It K
   }
 });
 
-test('All 144 Campaign Levels (Ch. 1–13): Every chapter complete, starter fails, reference solution passes', () => {
-  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
-  assert.equal(campaignLevels.length, 144, 'Should have 144 playable campaign levels across 13 chapters');
+test('Chapter 0 Micro-Physics Origin: All 8 labs from Atoms & Electrons to Maxwell Waves', () => {
+  const ch0Ids = ['0-01', '0-02', '0-03', '0-04', '0-05', '0-06', '0-07', '0-08'];
+  assert.equal(LEVELS[0].id, '0-01', 'Campaign must begin at 0-01 Atoms & Charge Origin');
+  for (const id of ch0Ids) {
+    const lvl = getLevelById(id);
+    assert.equal(lvl.id, id, `Ch.0 level ${id} must exist`);
+    assert.equal(lvl.engine, 'micro', `Ch.0 level ${id} must run on micro engine`);
+    const starter = verifyLevel({
+      level: lvl,
+      microState: lvl.initialMicro,
+    });
+    assert.equal(starter.passed, false, `Ch.0 level ${id} starter must not pass`);
+    const sol = verifyLevel({
+      level: lvl,
+      microState: lvl.solutionMicro,
+    });
+    assert.equal(sol.passed, true, `Ch.0 level ${id} solution MUST pass: ${sol.summaryEn}`);
+  }
+});
 
-  // Verify every single chapter 1–13 is 100% complete with unique IDs
+test('Chapter 14 Everything About Electricity: All 8 cross-domain labs (EM, HVDC, Rectifier, Isolation, H-Bridge, BLDC, PWM, Microgrid)', () => {
+  const ch14Ids = ['14-01', '14-02', '14-03', '14-04', '14-05', '14-06', '14-07', '14-08'];
+  for (const id of ch14Ids) {
+    const lvl = getLevelById(id);
+    assert.equal(lvl.id, id, `Ch.14 level ${id} must exist`);
+    const sol = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.solutionAnalog?.components,
+      analogWires: lvl.solutionAnalog?.wires,
+      digitalComponents: lvl.solutionDigital?.components,
+      digitalWires: lvl.solutionDigital?.wires,
+      assemblyCode: lvl.solutionAssembly,
+    });
+    assert.equal(sol.passed, true, `Ch.14 level ${id} solution MUST pass: ${sol.summaryEn}`);
+  }
+});
+
+test('All 160 Campaign Levels (Ch. 0–14): Every chapter complete, starter fails, reference solution passes', () => {
+  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
+  assert.equal(campaignLevels.length, 160, 'Should have 160 playable campaign levels across 15 chapters (Ch. 0-14)');
+
+  // Verify every single chapter 0–14 is 100% complete with unique IDs
   const seenIds = new Set<string>();
   for (const l of campaignLevels) {
     assert.equal(seenIds.has(l.id), false, `Duplicate level id: ${l.id}`);
@@ -342,6 +391,7 @@ test('All 144 Campaign Levels (Ch. 1–13): Every chapter complete, starter fail
   for (const lvl of campaignLevels) {
     const initialOutcome = verifyLevel({
       level: lvl,
+      microState: lvl.initialMicro,
       analogComponents: lvl.initialAnalog?.components,
       analogWires: lvl.initialAnalog?.wires,
       digitalComponents: lvl.initialDigital?.components,
@@ -356,6 +406,7 @@ test('All 144 Campaign Levels (Ch. 1–13): Every chapter complete, starter fail
 
     const solutionOutcome = verifyLevel({
       level: lvl,
+      microState: lvl.solutionMicro,
       analogComponents: lvl.solutionAnalog?.components,
       analogWires: lvl.solutionAnalog?.wires,
       digitalComponents: lvl.solutionDigital?.components,
@@ -366,6 +417,58 @@ test('All 144 Campaign Levels (Ch. 1–13): Every chapter complete, starter fail
       solutionOutcome.passed,
       true,
       `Level ${lvl.code} (${lvl.id}) solution MUST pass! Got: ${solutionOutcome.summaryEn}`
+    );
+  }
+});
+
+test('Electric City 1,000-Stage Matrix: 14 Districts × 15 Concepts × 4 Tiers = 840 parametric + 160 handcrafted = 1,000 stages', () => {
+  assert.equal(ELECTRIC_DISTRICTS.length, 14, 'Must have 14 Electric City districts (p00..p13)');
+  assert.equal(ELECTRIC_KINGDOM_CONCEPTS.length, 210, 'Must have 14 × 15 = 210 unique electrical concepts');
+  assert.equal(ELECTRIC_KINGDOM_LEVELS.length, 840, 'Must have 210 × 4 = 840 parametric stages');
+  assert.equal(ALL_1000_CAMPAIGN_LEVELS.length, 1000, 'Total campaign count must equal exactly 1,000 stages');
+
+  // Verify all 1,000 stage IDs are globally unique and O(1) retrievable
+  const seen = new Set<string>();
+  for (const lvl of ALL_1000_CAMPAIGN_LEVELS) {
+    assert.equal(seen.has(lvl.id), false, `Duplicate campaign ID: ${lvl.id}`);
+    seen.add(lvl.id);
+    assert.equal(getLevelById(lvl.id).id, lvl.id, `getLevelById(${lvl.id}) must resolve`);
+  }
+
+  // Verify every handcrafted stage is mapped into exactly one district (sum = 160)
+  const districtHandcrafted = ELECTRIC_DISTRICTS.flatMap((d) =>
+    getDistrictHandcraftedIds(d.id)
+  );
+  assert.equal(
+    districtHandcrafted.length,
+    160,
+    'All 160 handcrafted stages must be represented across the 14 districts'
+  );
+
+  // Exhaustively verify EVERY SINGLE ONE of the 840 parametric physics stages
+  for (const lvl of ELECTRIC_KINGDOM_LEVELS) {
+    assert.ok(lvl.parametricSpec, `${lvl.id} missing parametricSpec`);
+    assert.ok(lvl.initialParametric, `${lvl.id} missing initialParametric`);
+    assert.ok(lvl.solutionParametric, `${lvl.id} missing solutionParametric`);
+
+    const initOut = verifyLevel({
+      level: lvl,
+      parametricState: lvl.initialParametric,
+    });
+    assert.equal(
+      initOut.passed,
+      false,
+      `Parametric stage ${lvl.id} (${lvl.title.en}) must NOT pass on initial state! Got: ${initOut.summaryEn}`
+    );
+
+    const solOut = verifyLevel({
+      level: lvl,
+      parametricState: lvl.solutionParametric,
+    });
+    assert.equal(
+      solOut.passed,
+      true,
+      `Parametric stage ${lvl.id} (${lvl.title.en}) solution MUST pass! Got: ${solOut.summaryEn}`
     );
   }
 });

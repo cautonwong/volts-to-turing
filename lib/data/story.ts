@@ -29,6 +29,35 @@ export const STORY_SPEAKERS: Record<StorySpeakerId, StorySpeakerMeta> = {
 };
 
 export const STORY_SCENES: Record<string, StoryScene> = {
+  ch0_intro: {
+    id: 'ch0_intro',
+    era: 'workbench',
+    chapterBadge: { zh: '第零篇 · 万物皆电的微观起点', en: 'PROLOGUE · ORIGIN OF ELECTRICITY' },
+    title: { zh: '从一颗原子与一颗电子开始', en: 'Beginning with a Single Atom & Electron' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '在接通任何一节电池、写下任何一行代码之前，先问一个最本质的问题：“电”究竟是什么？把显微镜放大一亿倍——它藏在每一颗原子的质子与绕核电子之间！',
+          en: 'Before wiring a single battery or writing a line of code, ask the deepest question: what IS electricity? Zoom in 100 million times—it lives between every atom’s protons and orbiting electrons!',
+        },
+      },
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【微观全景模式已启动】本篇将带你走完“关于电的一切”的完整物理链条：原子电离 → 自由电子海 → 库仑静电场 → 电子漂移电流 → 电生磁 → 磁生电 → 硅 PN 结 → 麦克斯韦电磁波！',
+          en: '[MICRO-PHYSICS LAB ONLINE] Trace the complete origin chain: Ionization -> Free Electron Sea -> Coulomb Field -> Electron Drift -> Solenoid -> AC Induction -> Silicon PN Junction -> Maxwell Wave!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '当你亲手剥离出第一颗自由电子、看懂铜线为何导电与硅晶如何化作开关后，后面从灯泡、特高压电网、无刷电机直到 8 位图灵计算机，一切都会豁然贯通！',
+          en: 'Once you free your first valence electron and see why copper conducts and silicon switches, everything from lamps and HVDC grids to motors and CPUs will click into place!',
+        },
+      },
+    ],
+  },
   ch1_intro: {
     id: 'ch1_intro',
     era: 'workbench',
@@ -318,6 +347,28 @@ export const STORY_SCENES: Record<string, StoryScene> = {
         text: {
           zh: '从希利斯的木积木井字棋计算机、汉明纠错码、1-0-1 有限状态机、并行超前进位，到 1936 年通用图灵机纸带、考拉兹停机边界与 Rule 60 谢尔宾斯基分形——收官之战，启程！',
           en: 'From Tinkertoy Tic-Tac-Toe, Hamming Parity, 1-0-1 FSM, and Parallel Carry Lookahead to a Turing Machine tape adder, Collatz orbits, and Rule-60 fractals—let’s finish strong!',
+        },
+      },
+    ],
+  },
+  ch14_intro: {
+    id: 'ch14_intro',
+    era: 'breadboard',
+    chapterBadge: { zh: '第十四篇 · 关于电的一切', en: 'CHAPTER 14 · EVERYTHING ABOUT ELECTRICITY' },
+    title: { zh: '万物皆电：能量与信息的统一载体', en: 'One Force, Two Worlds: Power & Information' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '把视角拉到最高处看，“电与电磁”其实是人类文明最壮阔的四重交响：底层电磁场与电路理论、绵延千里的强电电力系统、把电变成动力的电机与电磁驱动，以及控制能量与信息的半导体电子技术！',
+          en: 'Zooming out to the grandest scale, Electricity unites four monumental disciplines: EM & circuit theory, continental power grids, electric motors & drives, and power/information semiconductors!',
+        },
+      },
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【电磁全景实验台已解锁】在本篇 8 道跨领域实操关中，你将亲手完成 50Ω 传输线匹配、高压直流输电、交流整流滤波、强弱电隔离、H 桥防直通、三相无刷电机电子换向、PWM 斩波与微电网风光储智能调度！',
+          en: '[ELECTRICITY PANORAMA UNLOCKED] Across 8 cross-domain labs, master 50Ω matching, HVDC transmission, AC-DC filtering, galvanic isolation, H-bridge interlocks, 3-phase BLDC commutation, PWM chopping, and microgrid EMS!',
         },
       },
     ],

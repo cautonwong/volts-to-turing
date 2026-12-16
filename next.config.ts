@@ -7,6 +7,7 @@ export default function createNextConfig(phase: string): NextConfig {
       ? {distDir: 'node_modules/.cache/next-dev'}
       : {}),
     reactStrictMode: true,
+    compress: true,
     eslint: {
       ignoreDuringBuilds: true,
     },
@@ -25,8 +26,18 @@ export default function createNextConfig(phase: string): NextConfig {
       ],
     },
     output: 'standalone',
-    transpilePackages: ['motion'],
+    experimental: {
+      optimizePackageImports: ['lucide-react'],
+    },
     webpack: (config, {dev}) => {
+      // Generous chunk timeout for proxied preview environments
+      if (config.output) {
+        config.output.chunkLoadTimeout = 300000;
+      }
+      if (dev) {
+        // Avoid multi-megabyte inline eval-source-maps that stall remote chunk downloads
+        config.devtool = false;
+      }
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       if (dev && process.env.DISABLE_HMR === 'true') {

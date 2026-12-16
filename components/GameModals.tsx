@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { CHAPTERS, LEVELS } from '@/lib/data/levels';
+import { TIER_META } from '@/lib/data/electricKingdomCatalog';
 import { CODEX_ENTRIES } from '@/lib/data/codex';
 import { STORY_SPEAKERS } from '@/lib/data/story';
 import { solveAnalogCircuit } from '@/lib/sim/mnaSolver';
@@ -28,6 +29,7 @@ import {
   Search,
   Download,
   Upload,
+  Network,
 } from 'lucide-react';
 
 /* ===================== 1. TECH TREE / CHAPTER MAP MODAL ===================== */
@@ -39,6 +41,7 @@ interface TechTreeModalProps {
   scores: Record<string, LevelScoreRecord>;
   onSelectLevel: (levelId: string) => void;
   onPlayStory?: (sceneId: string) => void;
+  onOpenAtlas?: () => void;
   onClose: () => void;
 }
 
@@ -50,6 +53,7 @@ export function TechTreeModal({
   scores,
   onSelectLevel,
   onPlayStory,
+  onOpenAtlas,
   onClose,
 }: TechTreeModalProps) {
   const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
@@ -93,7 +97,9 @@ export function TechTreeModal({
         : typeof chapterFilter === 'number'
           ? CHAPTERS.filter((ch) => ch.id === chapterFilter)
           : [];
-  const bookLevelsCount = campaignLevels.filter((l) => l.chapterId >= 10).length;
+  const bookLevelsCount = campaignLevels.filter(
+    (l) => l.chapterId >= 10 && l.chapterId <= 13
+  ).length;
   const visibleSandboxes =
     chapterFilter === 'all' || chapterFilter === 'sandbox'
       ? LEVELS.filter((l) => l.objective.kind === 'sandbox' && matchesSearch(l))
@@ -129,7 +135,21 @@ export function TechTreeModal({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {onOpenAtlas && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAtlas();
+                }}
+                data-testid="techtree-open-atlas"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border bg-[#132230] border-[#38bdf8]/45 text-[#7dd3fc] hover:border-[#38bdf8] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Network className="w-3.5 h-3.5" />
+                <span>{lang === 'zh' ? '关于电的一切 · 图谱' : 'Electricity Atlas'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleAcademy}
@@ -307,34 +327,51 @@ export function TechTreeModal({
             </button>
             {CHAPTERS.map((ch) => {
               const shortLabel =
-                ch.bookSource === 'code'
+                ch.id === 0
                   ? lang === 'zh'
-                    ? '《编码》'
-                    : 'CODE'
-                  : ch.bookSource === 'nand2tetris'
-                    ? 'Nand2Tetris'
-                    : ch.bookSource === 'bhdi'
-                      ? 'How Do It Know'
-                      : ch.bookSource === 'pattern'
-                        ? lang === 'zh'
-                          ? '石头上的图案'
-                          : 'Pattern/Stone'
-                        : lang === 'zh'
-                          ? `第${ch.id}篇`
-                          : `Ch ${ch.id}`;
+                    ? '第0篇 · 原子与电子'
+                    : 'Ch 0 · Atoms'
+                  : ch.id === 14
+                    ? lang === 'zh'
+                      ? '电与电磁全景'
+                      : 'All Electricity'
+                    : ch.bookSource === 'code'
+                      ? lang === 'zh'
+                        ? '《编码》'
+                        : 'CODE'
+                      : ch.bookSource === 'nand2tetris'
+                        ? 'Nand2Tetris'
+                        : ch.bookSource === 'bhdi'
+                          ? 'How Do It Know'
+                          : ch.bookSource === 'pattern'
+                            ? lang === 'zh'
+                              ? '石头上的图案'
+                              : 'Pattern/Stone'
+                            : lang === 'zh'
+                              ? `第${ch.id}篇`
+                              : `Ch ${ch.id}`;
               return (
                 <button
                   key={ch.id}
                   type="button"
+                  data-testid={ch.id === 0 ? 'techtree-ch0-filter' : undefined}
                   onClick={() => setChapterFilter(ch.id)}
                   className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
                     chapterFilter === ch.id
-                      ? ch.bookSource
-                        ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
-                        : 'bg-[#e0a84b] border-[#e0a84b] text-[#111820] font-semibold'
-                      : ch.bookSource
-                        ? 'bg-[#132230] border-[#264159] text-[#bae6fd] hover:border-[#38bdf8]'
-                        : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
+                      ? ch.id === 0
+                        ? 'bg-[#22c55e] border-[#22c55e] text-[#051a0d] font-semibold'
+                        : ch.id === 14
+                          ? 'bg-[#a855f7] border-[#a855f7] text-white font-semibold'
+                          : ch.bookSource
+                            ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
+                            : 'bg-[#e0a84b] border-[#e0a84b] text-[#111820] font-semibold'
+                      : ch.id === 0
+                        ? 'bg-[#0b2618] border-[#22c55e]/50 text-[#86efac] hover:border-[#22c55e]'
+                        : ch.id === 14
+                          ? 'bg-[#211533] border-[#7e22ce]/60 text-[#d8b4fe] hover:border-[#a855f7]'
+                          : ch.bookSource
+                            ? 'bg-[#132230] border-[#264159] text-[#bae6fd] hover:border-[#38bdf8]'
+                            : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
                   }`}
                 >
                   {shortLabel}
@@ -818,37 +855,57 @@ export function VictoryModal({
   onOpenTechTree,
 }: VictoryModalProps) {
   const costLabel =
-    level.engine === 'assembly'
+    level.engine === 'parametric'
       ? lang === 'zh'
-        ? '指令字节数'
-        : 'Instructions'
-      : level.engine === 'digital'
+        ? '调参维度'
+        : 'Parameters'
+      : level.engine === 'micro'
         ? lang === 'zh'
-          ? '逻辑门成本'
-          : 'Gate Cost'
-        : lang === 'zh'
-          ? '元件数量'
-          : 'Components';
+          ? '物理参数步数'
+          : 'Lab Controls'
+        : level.engine === 'assembly'
+          ? lang === 'zh'
+            ? '指令字节数'
+            : 'Instructions'
+          : level.engine === 'digital'
+            ? lang === 'zh'
+              ? '逻辑门成本'
+              : 'Gate Cost'
+            : lang === 'zh'
+              ? '元件数量'
+              : 'Components';
 
   const metricLabel =
-    level.engine === 'assembly'
+    level.engine === 'parametric'
       ? lang === 'zh'
-        ? '执行周期'
-        : 'CPU Ticks'
-      : level.engine === 'digital'
+        ? '物理量读数指标'
+        : 'SI Telemetry'
+      : level.engine === 'micro'
         ? lang === 'zh'
-          ? '门传播延迟'
-          : 'Gate Delay'
-        : lang === 'zh'
-          ? '电路功耗指标'
-          : 'Power Index';
+          ? '微观物理指标'
+          : 'Physics Metric'
+        : level.engine === 'assembly'
+          ? lang === 'zh'
+            ? '执行周期'
+            : 'CPU Ticks'
+          : level.engine === 'digital'
+            ? lang === 'zh'
+              ? '门传播延迟'
+              : 'Gate Delay'
+            : lang === 'zh'
+              ? '电路功耗指标'
+              : 'Power Index';
 
   const metricUnit =
-    level.engine === 'assembly'
-      ? 'ticks'
-      : level.engine === 'digital'
-        ? 'ns'
-        : 'idx';
+    level.engine === 'micro' || level.engine === 'parametric'
+      ? 'SI'
+      : level.engine === 'assembly'
+        ? 'ticks'
+        : level.engine === 'digital'
+          ? 'ns'
+          : 'idx';
+
+  const tierInfo = level.tier ? TIER_META[level.tier] : null;
 
   return (
     <div
@@ -860,8 +917,19 @@ export function VictoryModal({
       <div className="w-full max-w-lg bg-[#121a21] border border-[#22c55e]/50 rounded-xl shadow-2xl p-6 space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-mono text-[#22c55e]">
-              {level.code} · {lang === 'zh' ? '实验验证通过' : 'STAGE VERIFIED'}
+            <div className="flex items-center gap-2 text-xs font-mono text-[#22c55e]">
+              <span>
+                {level.code} · {lang === 'zh' ? '实验验证通过' : 'STAGE VERIFIED'}
+              </span>
+              {tierInfo && (
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] font-sans font-bold rounded border ${tierInfo.badgeBg} ${tierInfo.badgeText} ${tierInfo.border}`}
+                >
+                  {lang === 'zh'
+                    ? `${tierInfo.schoolZh}${tierInfo.zh}星 ★`
+                    : `${tierInfo.schoolEn} T${tierInfo.id} ★`}
+                </span>
+              )}
             </div>
             <h2 className="text-xl font-bold text-[#faf6ee] mt-0.5">
               {level.title[lang]}
@@ -938,15 +1006,17 @@ export function CodexModal({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<'all' | 'analog' | 'digital' | 'books'>('all');
+  const [category, setCategory] = useState<'all' | 'analog' | 'digital' | 'books' | 'electricity'>('all');
 
   const filteredEntries = useMemo(() => {
     const q = query.trim().toLowerCase();
     return CODEX_ENTRIES.filter((item) => {
       const isBook = item.id.startsWith('book_');
-      const isAnalog = !isBook && (item.era === 'workbench' || item.era === 'breadboard');
-      const isDigital = !isBook && item.era === 'pcb';
+      const isElec = item.id.startsWith('elec_');
+      const isAnalog = !isBook && !isElec && (item.era === 'workbench' || item.era === 'breadboard');
+      const isDigital = !isBook && !isElec && item.era === 'pcb';
       if (category === 'books' && !isBook) return false;
+      if (category === 'electricity' && !isElec) return false;
       if (category === 'analog' && !isAnalog) return false;
       if (category === 'digital' && !isDigital) return false;
       if (!q) return true;
@@ -1012,8 +1082,8 @@ export function CodexModal({
               data-testid="codex-search"
               placeholder={
                 lang === 'zh'
-                  ? '搜索公式、原理或名著 (如 欧姆、CMOS、图灵、Nand2Tetris)'
-                  : 'Search formula, topic, or book (e.g. Ohm, CMOS, Turing)'
+                  ? '搜索公式、原理或名著 (如 欧姆、HVDC、BLDC、SiC、图灵)'
+                  : 'Search formula, topic, or book (e.g. Ohm, HVDC, BLDC, SiC, Turing)'
               }
               aria-label={lang === 'zh' ? '搜索原理百科' : 'Search Codex'}
               className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#141d25] border border-[#263544] focus:border-[#e0a84b] rounded text-[#f3efe6] placeholder:text-[#64748b] focus:outline-none"
@@ -1023,6 +1093,7 @@ export function CodexModal({
             {(
               [
                 { id: 'all', zh: '全部', en: 'All' },
+                { id: 'electricity', zh: '关于电的一切', en: 'All Electricity' },
                 { id: 'analog', zh: '电学与模电', en: 'Analog & Physics' },
                 { id: 'digital', zh: '数字与架构', en: 'Digital & CPU' },
                 { id: 'books', zh: '四大经典名著', en: '4 CS Classics' },
@@ -1035,9 +1106,11 @@ export function CodexModal({
                 onClick={() => setCategory(tab.id)}
                 className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
                   category === tab.id
-                    ? tab.id === 'books'
-                      ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
-                      : 'bg-[#e0a84b] border-[#e0a84b] text-[#11161b] font-semibold'
+                    ? tab.id === 'electricity'
+                      ? 'bg-[#a855f7] border-[#a855f7] text-white font-semibold'
+                      : tab.id === 'books'
+                        ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
+                        : 'bg-[#e0a84b] border-[#e0a84b] text-[#11161b] font-semibold'
                     : 'bg-[#162029] border-[#263544] text-[#cbd5e1] hover:border-[#64748b]'
                 }`}
               >

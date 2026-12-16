@@ -1,7 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CHAPTERS, LEVELS, getLevelById } from '@/lib/data/levels';
+import dynamic from 'next/dynamic';
+import type { BootIntent } from './AppEntry';
+import {
+  ALL_1000_CAMPAIGN_LEVELS,
+  CHAPTERS,
+  getLevelById,
+} from '@/lib/data/levels';
+import { ELECTRIC_DISTRICTS } from '@/lib/data/electricKingdomCatalog';
 import { getStoryScene } from '@/lib/data/story';
 import {
   createTransientState,
@@ -18,11 +25,12 @@ import {
   DigitalGateType,
   Lang,
   LevelScoreRecord,
+  MicroLabState,
+  ParametricLabState,
 } from '@/lib/sim/types';
+import ChunkRecovery from './ChunkRecovery';
 import TitleScreen from './TitleScreen';
-import CircuitCanvas from './CircuitCanvas';
 import OscilloscopePanel from './OscilloscopePanel';
-import AssemblyIdeView from './AssemblyIdeView';
 import {
   AbstractionLeapModal,
   CmosXRayModal,
@@ -33,6 +41,19 @@ import {
   TechTreeModal,
   VictoryModal,
 } from './GameModals';
+
+const CircuitCanvas = dynamic(() => import('./CircuitCanvas'), { ssr: false });
+const AssemblyIdeView = dynamic(() => import('./AssemblyIdeView'), { ssr: false });
+const MicroPhysicsCanvas = dynamic(() => import('./MicroPhysicsCanvas'), { ssr: false });
+const ParametricLabCanvas = dynamic(() => import('./ParametricLabCanvas'), { ssr: false });
+const ElectricityAtlasModal = dynamic(
+  () => import('./ElectricityAtlasModal').then((m) => m.ElectricityAtlasModal),
+  { ssr: false }
+);
+const ElectricKingdomModal = dynamic(
+  () => import('./ElectricKingdomModal').then((m) => m.ElectricKingdomModal),
+  { ssr: false }
+);
 import {
   Activity,
   BookOpen,
@@ -43,6 +64,7 @@ import {
   HelpCircle,
   Map as MapIcon,
   MessageSquareText,
+  Network,
   Pause,
   Play,
   RotateCcw,
@@ -54,6 +76,7 @@ import {
   VolumeX,
   AlertTriangle,
   Sliders,
+  Zap,
 } from 'lucide-react';
 
 const STORAGE_KEY = 'volts_to_turing_save_v1';
@@ -101,18 +124,30 @@ interface UndoSnapshot {
   digitalWires: CircuitWire[];
 }
 
-export default function GameShell() {
+export default function GameShell({
+  initialIntent,
+  initialLang,
+}: {
+  initialIntent?: BootIntent;
+  initialLang?: Lang;
+} = {}) {
   const [screen, setScreen] = useState<'title' | 'playing' | 'paused' | 'gameover'>('title');
-  const [lang, setLang] = useState<Lang>('zh');
+  const [lang, setLang] = useState<Lang>(initialLang ?? 'zh');
   const [muted, setMuted] = useState(false);
   const [academyMode, setAcademyMode] = useState(false);
   const [scores, setScores] = useState<Record<string, LevelScoreRecord>>({});
 
-  // Active level & circuit/code states (initialized from 1-01 directly)
-  const initialLvl = getLevelById('1-01');
-  const [levelId, setLevelId] = useState<string>('1-01');
+  // Active level & circuit/micro/code states (start from 0-01 Atoms & Charge Origin!)
+  const initialLvl = getLevelById('0-01');
+  const [levelId, setLevelId] = useState<string>('0-01');
   const level = useMemo(() => getLevelById(levelId), [levelId]);
 
+  const [microState, setMicroState] = useState<MicroLabState>(() => ({
+    ...(initialLvl.initialMicro ?? {}),
+  }));
+  const [parametricState, setParametricState] = useState<ParametricLabState>(() => ({
+    ...(initialLvl.initialParametric ?? { a: 0, b: 0, c: 0 }),
+  }));
   const [analogComponents, setAnalogComponents] = useState<AnalogComponent[]>(() =>
     (initialLvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
   );
@@ -150,7 +185,9 @@ export default function GameShell() {
   // Panels & Modals
   const [hintTier, setHintTier] = useState<0 | 1 | 2 | 3>(0);
   const [showTechTree, setShowTechTree] = useState(false);
+  const [showKingdom, setShowKingdom] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showAtlas, setShowAtlas] = useState(false);
   const [showXRay, setShowXRay] = useState(false);
   const [showLeapModal, setShowLeapModal] = useState(false);
   const [showFinaleModal, setShowFinaleModal] = useState(false);
@@ -169,17 +206,27 @@ export default function GameShell() {
   // Guard persistence until initial client-side save hydration finishes
   const hasHydratedSaveRef = useRef(false);
 
-  // Hydrate saved progress + check ?autostart=1 asynchronously after mount
+  // Hydrate saved progress + apply initialIntent / ?autostart=1 asynchronously after mount
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      let hydratedScores: Record<string, LevelScoreRecord> = {};
+      let hydratedSeen: string[] = [];
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed.scores) setScores(parsed.scores);
+          if (parsed.scores) {
+            hydratedScores = parsed.scores;
+            setScores(parsed.scores);
+          }
           if (typeof parsed.academyMode === 'boolean') setAcademyMode(parsed.academyMode);
-          if (parsed.lang === 'en' || parsed.lang === 'zh') setLang(parsed.lang);
-          if (Array.isArray(parsed.seenStories)) setSeenStories(parsed.seenStories);
+          if (!initialLang && (parsed.lang === 'en' || parsed.lang === 'zh')) {
+            setLang(parsed.lang);
+          }
+          if (Array.isArray(parsed.seenStories)) {
+            hydratedSeen = parsed.seenStories;
+            setSeenStories(parsed.seenStories);
+          }
         }
       } catch {
         // Ignore corrupt storage
@@ -188,12 +235,48 @@ export default function GameShell() {
       }
 
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
+      const effectiveIntent =
+        initialIntent ?? (params.get('autostart') === '1' ? 'campaign' : undefined);
+
+      if (effectiveIntent === 'campaign') {
+        const nextIncomplete =
+          ALL_1000_CAMPAIGN_LEVELS.find((l) => !hydratedScores[l.id]?.completed) ??
+          ALL_1000_CAMPAIGN_LEVELS[0];
+        const target = getLevelById(nextIncomplete.id);
+        setLevelId(target.id);
+        setMicroState({ ...(target.initialMicro ?? {}) });
+        setParametricState({ ...(target.initialParametric ?? { a: 0, b: 0, c: 0 }) });
+        setAnalogComponents((target.initialAnalog?.components ?? []).map((c) => ({ ...c })));
+        setAnalogWires((target.initialAnalog?.wires ?? []).map((w) => ({ ...w })));
+        setDigitalComponents((target.initialDigital?.components ?? []).map((c) => ({ ...c })));
+        setDigitalWires((target.initialDigital?.wires ?? []).map((w) => ({ ...w })));
+        setAssemblyCode(target.starterAssembly ?? '');
+        const ch = CHAPTERS.find((c) => c.id === target.chapterId);
+        if (ch?.storySceneId && !hydratedSeen.includes(ch.storySceneId)) {
+          setActiveStoryId(ch.storySceneId);
+          setSeenStories((prev) =>
+            prev.includes(ch.storySceneId!) ? prev : [...prev, ch.storySceneId!]
+          );
+        }
         setScreen('playing');
+      } else if (effectiveIntent === 'academy') {
+        setAcademyMode(true);
+        setScreen('playing');
+        setShowTechTree(true);
+      } else if (effectiveIntent === 'sandbox') {
+        const sb = getLevelById('sandbox-analog');
+        setLevelId(sb.id);
+        setAnalogComponents((sb.initialAnalog?.components ?? []).map((c) => ({ ...c })));
+        setAnalogWires((sb.initialAnalog?.wires ?? []).map((w) => ({ ...w })));
+        setScreen('playing');
+      } else if (effectiveIntent === 'kingdom') {
+        setShowKingdom(true);
+      } else if (effectiveIntent === 'atlas') {
+        setShowAtlas(true);
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [initialIntent, initialLang]);
 
   // Persist progress to localStorage (only after initial load completes)
   useEffect(() => {
@@ -233,6 +316,8 @@ export default function GameShell() {
     transientRef.current = createTransientState();
     setCapVoltages({});
     setScopeSamples(new Array(48).fill(0));
+    setMicroState({ ...(lvl.initialMicro ?? {}) });
+    setParametricState({ ...(lvl.initialParametric ?? { a: 0, b: 0, c: 0 }) });
     setAnalogComponents(
       (lvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
     );
@@ -429,7 +514,9 @@ export default function GameShell() {
 
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
         e.preventDefault();
-        if (showTechTree) setShowTechTree(false);
+        if (showKingdom) setShowKingdom(false);
+        else if (showAtlas) setShowAtlas(false);
+        else if (showTechTree) setShowTechTree(false);
         else if (showCodex) setShowCodex(false);
         else if (showXRay) setShowXRay(false);
         else if (placingType || deleteMode) {
@@ -449,7 +536,7 @@ export default function GameShell() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, showTechTree, showCodex, showXRay, placingType, deleteMode]);
+  }, [screen, showKingdom, showAtlas, showTechTree, showCodex, showXRay, placingType, deleteMode]);
 
   const pushUndo = useCallback(() => {
     setUndoStack((prev) => [
@@ -647,6 +734,8 @@ export default function GameShell() {
   const handleVerify = useCallback(() => {
     const outcome = verifyLevel({
       level,
+      microState,
+      parametricState,
       analogComponents,
       analogWires,
       analogTransientV: transientRef.current.capacitorVoltages,
@@ -689,12 +778,18 @@ export default function GameShell() {
     } else {
       soundFx.playSwitchClick();
     }
-  }, [level, analogComponents, analogWires, digitalComponents, digitalWires, assemblyCode, analogSim]);
+  }, [level, microState, parametricState, analogComponents, analogWires, digitalComponents, digitalWires, assemblyCode, analogSim]);
 
   const handleLoadReferenceSolution = () => {
     pushUndo();
     transientRef.current = createTransientState();
     setCapVoltages({});
+    if (level.solutionMicro) {
+      setMicroState({ ...level.solutionMicro });
+    }
+    if (level.solutionParametric) {
+      setParametricState({ ...level.solutionParametric });
+    }
     if (level.solutionAnalog) {
       setAnalogComponents(level.solutionAnalog.components.map((c) => ({ ...c })));
       setAnalogWires(level.solutionAnalog.wires.map((w) => ({ ...w })));
@@ -713,10 +808,7 @@ export default function GameShell() {
     soundFx.playWireSnap();
   };
 
-  const campaignLevels = useMemo(
-    () => LEVELS.filter((l) => l.objective.kind !== 'sandbox'),
-    []
-  );
+  const campaignLevels = ALL_1000_CAMPAIGN_LEVELS;
   const completedCount = campaignLevels.filter((l) => scores[l.id]?.completed).length;
   const currentCampaignIdx = campaignLevels.findIndex((l) => l.id === level.id);
   const nextCampaignLevel =
@@ -736,28 +828,58 @@ export default function GameShell() {
   /* ---------- RENDER TITLE SCREEN ---------- */
   if (screen === 'title') {
     return (
-      <TitleScreen
-        lang={lang}
-        onToggleLang={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
-        onStartCampaign={() => {
-          // Resume first uncompleted campaign level
-          const nextIncomplete =
-            campaignLevels.find((l) => !scores[l.id]?.completed) ?? campaignLevels[0];
-          switchLevel(nextIncomplete.id);
-          setScreen('playing');
-        }}
-        onStartAcademy={() => {
-          setAcademyMode(true);
-          setScreen('playing');
-          setShowTechTree(true);
-        }}
-        onOpenSandbox={() => {
-          switchLevel('sandbox-analog');
-          setScreen('playing');
-        }}
-        completedCount={completedCount}
-        totalCampaignCount={campaignLevels.length}
-      />
+      <>
+        <ChunkRecovery />
+        <TitleScreen
+          lang={lang}
+          onToggleLang={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
+          onStartCampaign={() => {
+            // Resume first uncompleted campaign level
+            const nextIncomplete =
+              campaignLevels.find((l) => !scores[l.id]?.completed) ?? campaignLevels[0];
+            switchLevel(nextIncomplete.id);
+            setScreen('playing');
+          }}
+          onStartAcademy={() => {
+            setAcademyMode(true);
+            setScreen('playing');
+            setShowTechTree(true);
+          }}
+          onOpenSandbox={() => {
+            switchLevel('sandbox-analog');
+            setScreen('playing');
+          }}
+          onOpenAtlas={() => setShowAtlas(true)}
+          onOpenKingdom={() => setShowKingdom(true)}
+          completedCount={completedCount}
+          totalCampaignCount={campaignLevels.length}
+        />
+        {showKingdom && (
+          <ElectricKingdomModal
+            lang={lang}
+            currentLevelId={level.id}
+            scores={scores}
+            onSelectLevel={(id) => {
+              setAcademyMode(true);
+              switchLevel(id);
+              setScreen('playing');
+            }}
+            onClose={() => setShowKingdom(false)}
+          />
+        )}
+        {showAtlas && (
+          <ElectricityAtlasModal
+            lang={lang}
+            scores={scores}
+            onSelectLevel={(id) => {
+              setAcademyMode(true);
+              switchLevel(id);
+              setScreen('playing');
+            }}
+            onClose={() => setShowAtlas(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -777,24 +899,41 @@ export default function GameShell() {
   const scopeCurrent = scopeCompRes?.current ?? 0;
 
   const chapterMeta = CHAPTERS.find((c) => c.id === level.chapterId);
+  const districtMeta = level.districtId
+    ? ELECTRIC_DISTRICTS.find((d) => d.id === level.districtId)
+    : undefined;
 
   return (
     <div
       className="h-screen w-screen flex flex-col overflow-hidden bg-[#0e151b] text-[#f3efe6]"
       data-testid="game-shell"
     >
+      <ChunkRecovery />
       {/* ==================== TOP COMPACT GAMEPLAY HUD BAR ==================== */}
       <div className="h-13 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 bg-[#131c24] border-b border-[#243240]">
-        {/* Left: Tech Tree + Current Level Title */}
-        <div className="flex items-center gap-2 min-w-0">
+        {/* Left: Electric City 1000-Stage Map + Tech Tree + Current Level Title */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowKingdom(true)}
+            data-testid="open-kingdom-button"
+            aria-label={lang === 'zh' ? '电力之城 1000 关地图' : 'Electric City 1000 Map'}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#0e151b] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Zap className="w-3.5 h-3.5 fill-current" />
+            <span className="hidden sm:inline">
+              {lang === 'zh' ? '电力之城 (1000关)' : 'City (1000)'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowTechTree(true)}
             aria-label={lang === 'zh' ? '科技树' : 'Tech Tree'}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-[#1c2834] hover:bg-[#253545] text-[#faf6ee] border border-[#304254] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-[#1c2834] hover:bg-[#253545] text-[#faf6ee] border border-[#304254] rounded-md cursor-pointer whitespace-nowrap shrink-0"
           >
             <MapIcon className="w-3.5 h-3.5 text-[#e0a84b]" />
-            <span className="hidden sm:inline">
+            <span className="hidden md:inline">
               {lang === 'zh' ? '科技树' : 'Tech Tree'}
             </span>
           </button>
@@ -807,7 +946,7 @@ export default function GameShell() {
               {level.title[lang]}
             </h1>
             <span className="hidden xl:inline text-xs text-[#94a3b8] truncate">
-              · {chapterMeta?.schoolStage[lang]}
+              · {districtMeta ? `${districtMeta.street[lang]} · ${districtMeta.name[lang]}` : chapterMeta?.schoolStage[lang]}
             </span>
           </div>
         </div>
@@ -880,7 +1019,7 @@ export default function GameShell() {
             </button>
           )}
 
-          {level.engine !== 'assembly' && (
+          {level.engine !== 'assembly' && level.engine !== 'parametric' && level.engine !== 'micro' && (
             <button
               type="button"
               onClick={handleUndo}
@@ -899,6 +1038,17 @@ export default function GameShell() {
             className="p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] rounded-md cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAtlas(true)}
+            data-testid="open-atlas-button"
+            aria-label={lang === 'zh' ? '关于电的一切全景图谱' : 'Electricity Atlas'}
+            className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#bae6fd] hover:text-white bg-[#132230] border border-[#38bdf8]/40 hover:border-[#38bdf8] rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <Network className="w-3.5 h-3.5 text-[#38bdf8]" />
+            <span>{lang === 'zh' ? '电学全景' : 'Atlas'}</span>
           </button>
 
           <button
@@ -963,7 +1113,32 @@ export default function GameShell() {
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {/* Main Interactive Stage */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
-          {level.engine === 'assembly' ? (
+          {level.engine === 'parametric' && level.parametricSpec ? (
+            <ParametricLabCanvas
+              key={level.id}
+              spec={level.parametricSpec}
+              state={parametricState}
+              tier={level.tier}
+              districtStreet={districtMeta?.street[lang]}
+              accentHex={districtMeta?.accentHex}
+              lang={lang}
+              onChange={(next) => {
+                setParametricState(next);
+                setLastOutcome(null);
+              }}
+            />
+          ) : level.engine === 'micro' && level.microLabType ? (
+            <MicroPhysicsCanvas
+              key={level.id}
+              labType={level.microLabType}
+              state={microState}
+              lang={lang}
+              onChange={(patch) => {
+                setMicroState((prev) => ({ ...prev, ...patch }));
+                setLastOutcome(null);
+              }}
+            />
+          ) : level.engine === 'assembly' ? (
             <AssemblyIdeView
               key={level.id}
               level={level}
@@ -974,7 +1149,7 @@ export default function GameShell() {
             />
           ) : (
             <CircuitCanvas
-              engine={level.engine}
+              engine={level.engine === 'digital' ? 'digital' : 'analog'}
               era={level.era}
               analogComponents={analogComponents}
               analogWires={analogWires}
@@ -997,7 +1172,7 @@ export default function GameShell() {
           )}
 
           {/* Floating Multimeter Probe & Alert Bar (pointer-events-none over canvas) */}
-          {level.engine !== 'assembly' && (
+          {level.engine !== 'assembly' && level.engine !== 'micro' && level.engine !== 'parametric' && (
             <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
               {hoverProbe ? (
                 <div className="px-3 py-1.5 rounded bg-[#0c1319]/95 border border-[#38bdf8]/50 font-mono text-xs tabular-nums text-[#e2e8f0] shadow-lg">
@@ -1048,7 +1223,7 @@ export default function GameShell() {
           )}
 
           {/* Bottom Unified Component Dock (Analog & Digital) */}
-          {level.engine !== 'assembly' && (
+          {level.engine !== 'assembly' && level.engine !== 'micro' && level.engine !== 'parametric' && (
             <div className="shrink-0 px-14 py-2 bg-[#131c24] border-t border-[#243240] flex items-center justify-center gap-1.5 overflow-x-auto">
               <button
                 type="button"
@@ -1656,7 +1831,35 @@ export default function GameShell() {
             setScreen('playing');
           }}
           onPlayStory={(sceneId) => openStoryScene(sceneId)}
+          onOpenAtlas={() => setShowAtlas(true)}
           onClose={() => setShowTechTree(false)}
+        />
+      )}
+
+      {showKingdom && (
+        <ElectricKingdomModal
+          lang={lang}
+          currentLevelId={level.id}
+          scores={scores}
+          onSelectLevel={(id) => {
+            setAcademyMode(true);
+            switchLevel(id);
+            setScreen('playing');
+          }}
+          onClose={() => setShowKingdom(false)}
+        />
+      )}
+
+      {showAtlas && (
+        <ElectricityAtlasModal
+          lang={lang}
+          scores={scores}
+          onSelectLevel={(id) => {
+            setAcademyMode(true);
+            switchLevel(id);
+            setScreen('playing');
+          }}
+          onClose={() => setShowAtlas(false)}
         />
       )}
 
