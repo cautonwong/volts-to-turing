@@ -486,3 +486,583 @@ export function verifyDigitalLatch(
 
   return { passed: allPassed && !hasCycle, hasCycle, steps, gateCost, maxDelay };
 }
+
+/**
+ * Sequential Toggle Counter / Frequency Divider verifier (Level 5-10):
+ * Steps 5 clock ticks and verifies OUT alternates every tick (0 -> 1 -> 0 -> 1 -> 0)
+ * without any zero-delay combinational cycle.
+ */
+export function verifyDigitalToggleCounter(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  const outComp = components.find((c) => c.type === 'out_bit');
+  for (let tick = 0; tick < 5; tick++) {
+    const res = evaluateDigitalCircuit(components, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  let alternating = outputs.length === 5;
+  for (let i = 1; i < outputs.length; i++) {
+    if (outputs[i] === outputs[i - 1]) {
+      alternating = false;
+      break;
+    }
+  }
+
+  return {
+    passed: alternating && !hasCycle,
+    hasCycle,
+    outputs,
+    gateCost,
+    maxDelay,
+  };
+}
+
+/**
+ * Rising-Edge Detector verifier (Level 5-04):
+ * Fires OUT=1 ONLY on ticks where IN transitions from 0 to 1.
+ */
+export function verifyDigitalRisingEdge(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 0, 1, 1, 1, 0, 1];
+  const expected: Array<0 | 1> = [0, 0, 1, 0, 0, 0, 1];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed =
+    !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * 2-Bit Serial Shift Register verifier (Level 5-09):
+ * Q1 = IN(t-1), Q2 = IN(t-2).
+ */
+export function verifyDigitalShift2Bit(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ inp: 0 | 1; expQ1: 0 | 1; expQ2: 0 | 1 }> = [
+    { inp: 1, expQ1: 1, expQ2: 0 },
+    { inp: 0, expQ1: 0, expQ2: 1 },
+    { inp: 1, expQ1: 1, expQ2: 0 },
+    { inp: 1, expQ1: 1, expQ2: 1 },
+    { inp: 0, expQ1: 0, expQ2: 1 },
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+
+  for (const step of seq) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: step.inp } : c
+    );
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const q1Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q1');
+    const q2Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q2');
+    const q1 = q1Comp ? (post.outputs[q1Comp.id] ?? 0) : 0;
+    const q2 = q2Comp ? (post.outputs[q2Comp.id] ?? 0) : 0;
+    if (q1 !== step.expQ1 || q2 !== step.expQ2) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, gateCost, maxDelay };
+}
+
+/**
+ * 2-Bit Loadable Register Cell verifier (Level 6-03):
+ * When LOAD=1, latches (D1, D0) into (Q1, Q0); when LOAD=0, holds previous value.
+ */
+export function verifyDigitalReg2Bit(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{
+    load: 0 | 1;
+    d1: 0 | 1;
+    d0: 0 | 1;
+    expQ1: 0 | 1;
+    expQ0: 0 | 1;
+  }> = [
+    { load: 1, d1: 1, d0: 0, expQ1: 1, expQ0: 0 },
+    { load: 0, d1: 0, d0: 1, expQ1: 1, expQ0: 0 }, // hold 10
+    { load: 1, d1: 0, d0: 1, expQ1: 0, expQ0: 1 }, // write 01
+    { load: 0, d1: 1, d0: 1, expQ1: 0, expQ0: 1 }, // hold 01
+    { load: 1, d1: 1, d0: 1, expQ1: 1, expQ0: 1 }, // write 11
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+
+  for (const step of seq) {
+    const cloned = components.map((c) => {
+      if (c.type === 'in_bit' && c.label === 'LOAD') return { ...c, value: step.load };
+      if (c.type === 'in_bit' && c.label === 'D1') return { ...c, value: step.d1 };
+      if (c.type === 'in_bit' && c.label === 'D0') return { ...c, value: step.d0 };
+      return c;
+    });
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const q1Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q1');
+    const q0Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q0');
+    const q1 = q1Comp ? (post.outputs[q1Comp.id] ?? 0) : 0;
+    const q0 = q0Comp ? (post.outputs[q0Comp.id] ?? 0) : 0;
+    if (q1 !== step.expQ1 || q0 !== step.expQ0) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, gateCost, maxDelay };
+}
+
+/**
+ * Falling-Edge Detector verifier (Level 5-05):
+ * Fires OUT=1 ONLY on ticks where IN transitions from 1 to 0.
+ */
+export function verifyDigitalFallingEdge(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 1, 1, 0, 0, 1, 0];
+  const expected: Array<0 | 1> = [0, 0, 0, 1, 0, 0, 1];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Dual-Edge Change Detector verifier (Level 5-06):
+ * Fires OUT=1 whenever IN differs from its previous tick (0->1 or 1->0).
+ */
+export function verifyDigitalBothEdges(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 1, 1, 0, 0, 1, 0];
+  const expected: Array<0 | 1> = [0, 1, 0, 1, 0, 1, 1];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * 2-Bit Binary Up-Counter verifier (Level 5-11):
+ * Verifies [C1, C0] cycles 00 -> 01 -> 10 -> 11 -> 00 across 5 clock ticks.
+ */
+export function verifyDigitalCounter2Bit(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  sequence: number[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const expected = [0, 1, 2, 3, 0];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const sequence: number[] = [];
+
+  const c1Comp = components.find((c) => c.type === 'out_bit' && c.label === 'C1');
+  const c0Comp = components.find((c) => c.type === 'out_bit' && c.label === 'C0');
+
+  for (let tick = 0; tick < 5; tick++) {
+    const res = evaluateDigitalCircuit(components, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const c1 = c1Comp ? (res.outputs[c1Comp.id] ?? 0) : 0;
+    const c0 = c0Comp ? (res.outputs[c0Comp.id] ?? 0) : 0;
+    sequence.push(c1 * 2 + c0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed =
+    !hasCycle && sequence.every((val, idx) => val === expected[idx]);
+  return { passed, hasCycle, sequence, gateCost, maxDelay };
+}
+
+/**
+ * 1-Tick Signal Pipeline verifier (Level 5-01):
+ * Verifies OUT(t) = IN(t-1).
+ */
+export function verifyDigitalDelay1Tick(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 1, 0, 1, 1, 0];
+  const expected: Array<0 | 1> = [0, 0, 1, 0, 1, 1];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * 2-Tick Pulse Stretcher verifier (Level 5-02):
+ * Verifies OUT(t) = IN(t) OR IN(t-1).
+ */
+export function verifyDigitalPulseStretch(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 1, 0, 0, 1, 0, 0];
+  const expected: Array<0 | 1> = [0, 1, 1, 0, 1, 1, 0];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Consecutive-1 Glitch Filter verifier (Level 5-03):
+ * Verifies OUT(t) = IN(t) AND IN(t-1).
+ */
+export function verifyDigitalConsecOnes(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [0, 1, 0, 1, 1, 1, 0];
+  const expected: Array<0 | 1> = [0, 0, 0, 0, 1, 1, 0];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Reset-Dominant SR Latch verifier (Level 5-07):
+ * Q(t+1) = NOT(RST) AND (SET OR Q(t)).
+ */
+export function verifyDigitalSrLatch(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ set: 0 | 1; rst: 0 | 1; exp: 0 | 1 }> = [
+    { set: 0, rst: 0, exp: 0 },
+    { set: 1, rst: 0, exp: 1 },
+    { set: 0, rst: 0, exp: 1 },
+    { set: 0, rst: 0, exp: 1 },
+    { set: 0, rst: 1, exp: 0 },
+    { set: 0, rst: 0, exp: 0 },
+    { set: 1, rst: 1, exp: 0 }, // Reset priority
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const outputs: Array<0 | 1> = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) => {
+      if (c.type === 'in_bit' && c.label === 'SET') return { ...c, value: step.set };
+      if (c.type === 'in_bit' && c.label === 'RST') return { ...c, value: step.rst };
+      return c;
+    });
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    const q: 0 | 1 = outComp ? (post.outputs[outComp.id] ?? 0) : 0;
+    outputs.push(q);
+    if (q !== step.exp) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Resettable 2-Bit Program Counter verifier (Level 6-09):
+ * Increments [P1, P0] each tick when RST=0, synchronously resets to 00 when RST=1.
+ */
+export function verifyDigitalPcReset(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  sequence: number[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ rst: 0 | 1; exp: number }> = [
+    { rst: 0, exp: 1 },
+    { rst: 0, exp: 2 },
+    { rst: 0, exp: 3 },
+    { rst: 1, exp: 0 },
+    { rst: 0, exp: 1 },
+    { rst: 0, exp: 2 },
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const sequence: number[] = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'RST' ? { ...c, value: step.rst } : c
+    );
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const p1Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'P1');
+    const p0Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'P0');
+    const val =
+      (p1Comp ? (post.outputs[p1Comp.id] ?? 0) : 0) * 2 +
+      (p0Comp ? (post.outputs[p0Comp.id] ?? 0) : 0);
+    sequence.push(val);
+    if (val !== step.exp) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, sequence, gateCost, maxDelay };
+}
+
+/**
+ * 2-Bit Controlled Accumulator verifier (Level 6-10):
+ * When EN=1: Q_next = (Q + A) mod 4; when EN=0: holds Q.
+ */
+export function verifyDigitalAccum2Bit(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  sequence: number[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ en: 0 | 1; a1: 0 | 1; a0: 0 | 1; exp: number }> = [
+    { en: 1, a1: 0, a0: 1, exp: 1 }, // 0 + 1 = 1
+    { en: 0, a1: 1, a0: 1, exp: 1 }, // hold 1
+    { en: 1, a1: 1, a0: 0, exp: 3 }, // 1 + 2 = 3
+    { en: 1, a1: 0, a0: 1, exp: 0 }, // (3 + 1) mod 4 = 0
+    { en: 1, a1: 1, a0: 0, exp: 2 }, // 0 + 2 = 2
+    { en: 0, a1: 0, a0: 1, exp: 2 }, // hold 2
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const sequence: number[] = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) => {
+      if (c.type === 'in_bit' && c.label === 'EN') return { ...c, value: step.en };
+      if (c.type === 'in_bit' && c.label === 'A1') return { ...c, value: step.a1 };
+      if (c.type === 'in_bit' && c.label === 'A0') return { ...c, value: step.a0 };
+      return c;
+    });
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const q1Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q1');
+    const q0Comp = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q0');
+    const val =
+      (q1Comp ? (post.outputs[q1Comp.id] ?? 0) : 0) * 2 +
+      (q0Comp ? (post.outputs[q0Comp.id] ?? 0) : 0);
+    sequence.push(val);
+    if (val !== step.exp) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, sequence, gateCost, maxDelay };
+}

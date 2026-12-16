@@ -189,17 +189,45 @@ export interface LevelObjectiveCheck {
   kind:
     | 'analog_bulb_lit'
     | 'analog_no_short_lit'
-    | 'analog_series_or_parallel'
+    | 'analog_series_bulbs'
+    | 'analog_parallel_independent'
+    | 'analog_equiv_resistance'
+    | 'analog_power_compare'
+    | 'analog_meter_measure'
+    | 'analog_coil_energized'
     | 'analog_spdt_xor'
     | 'analog_ohm_safe'
     | 'analog_rheostat_target'
     | 'analog_relay_control'
     | 'analog_voltage_divider'
+    | 'analog_voltmeter_target'
+    | 'analog_bridge_balance'
+    | 'analog_kcl_branch'
+    | 'analog_kvl_loop'
+    | 'analog_max_power'
     | 'analog_rc_delay'
+    | 'analog_rc_discharge'
+    | 'analog_diode_valve'
+    | 'analog_diode_or'
+    | 'analog_diode_and'
+    | 'analog_relay_not'
     | 'analog_cmos_not'
     | 'analog_cmos_nand'
     | 'digital_truth_table'
+    | 'digital_delay_1tick'
+    | 'digital_pulse_stretch'
+    | 'digital_consec_ones'
+    | 'digital_sr_latch'
     | 'digital_latch'
+    | 'digital_toggle_counter'
+    | 'digital_rising_edge'
+    | 'digital_falling_edge'
+    | 'digital_both_edges'
+    | 'digital_shift_2bit'
+    | 'digital_counter_2bit'
+    | 'digital_reg_2bit'
+    | 'digital_pc_reset'
+    | 'digital_accum_2bit'
     | 'assembly_io'
     | 'assembly_maze'
     | 'sandbox';
@@ -223,6 +251,7 @@ export interface GameLevel {
   taskPrompt: BiText;
   isBoss?: boolean;
   triggersAbstractionLeap?: boolean;
+  triggersGrandFinale?: boolean;
   allowedAnalog?: AnalogComponentType[];
   allowedDigital?: DigitalGateType[];
   initialAnalog?: {
@@ -262,7 +291,23 @@ export interface ChapterMeta {
   era: EraTheme;
   engine: EngineType;
   totalGddLevels: number;
+  storySceneId?: string;
   summary: BiText;
+}
+
+export type StorySpeakerId = 'chief_lin' | 'spark_ai' | 'nav_xia';
+
+export interface StoryLine {
+  speaker: StorySpeakerId;
+  text: BiText;
+}
+
+export interface StoryScene {
+  id: string;
+  era: EraTheme;
+  chapterBadge: BiText;
+  title: BiText;
+  lines: StoryLine[];
 }
 
 export interface LevelScoreRecord {

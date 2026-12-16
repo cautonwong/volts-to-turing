@@ -87,6 +87,51 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     },
   },
   {
+    id: 'diode_relay',
+    era: 'breadboard',
+    chapterTag: { zh: '模拟电子 · 第二篇', en: 'Ch. 2 · Analog & Switching' },
+    title: { zh: '二极管单向阀与电磁继电器逻辑', en: 'Diode Valve & Relay Logic' },
+    formula: 'V_f ≈ 0.65V (Forward)  ·  I_rev ≈ 0 (Reverse)',
+    summary: {
+      zh: 'PN 结二极管只允许电流从阳极 A 流向阴极 K，可用于防反接保护与整流；而常闭型电磁继电器则能在晶体管诞生前用机械触点实现“非门”等早期逻辑电路。',
+      en: 'A PN diode conducts only from Anode to Cathode (protecting circuits from reversed polarity), while electromagnetic relays built the earliest mechanical logic gates before silicon.',
+    },
+    realWorldNote: {
+      zh: '实物形态：1N4148 玻璃封装二极管、1N4007 整流管，以及 1940 年代 Zuse Z3 继电器计算机。',
+      en: 'Real hardware: 1N4007 rectifier diodes, LEDs, and Konrad Zuse’s historic 1941 Z3 relay computer.',
+    },
+  },
+  {
+    id: 'demorgan_mux',
+    era: 'pcb',
+    chapterTag: { zh: '数字逻辑 · 第三～六篇', en: 'Ch. 3–6 · Boolean & CPU Datapath' },
+    title: { zh: '德摩根定律、多路选择器与译码器', en: 'De Morgan’s Law, MUX & Opcode Decoder' },
+    formula: '¬(A · B) = ¬A + ¬B   ·   MUX: Q = (¬S·D0) + (S·D1)',
+    summary: {
+      zh: '德摩根定律是仅用 NAND 构造 OR/NOR 门的代数钥匙；多路选择器（MUX）和指令译码器则是 CPU 内部路由数据、解析操作码的交通枢纽。',
+      en: 'De Morgan’s theorems unlock OR/NOR from NAND alone; Multiplexers and Decoders act as the traffic controllers inside every CPU datapath.',
+    },
+    realWorldNote: {
+      zh: '实物形态：74HC138 3-8 译码器与 74HC157 多路数据选择器芯片。',
+      en: 'Real hardware: 74HC138 decoders and 74HC157 multiplexers found in classic computer motherboards.',
+    },
+  },
+  {
+    id: 'sequential_pc',
+    era: 'pcb',
+    chapterTag: { zh: '时序逻辑 · 第五篇', en: 'Ch. 5 · Sequential Logic' },
+    title: { zh: '锁存器与翻转计数器（PC 雏形）', en: 'Memory Latch & Toggle Counter' },
+    formula: 'Q(t+1) = SAVE ? VAL : Q(t)   ·   Toggle: Q(t+1) = ¬Q(t)',
+    summary: {
+      zh: '引入 1-Tick 延迟线后，电路获得状态记忆能力：反馈回路接 MUX 即可构成 1 位寄存器，反馈回路接 NOT 即可构成每拍自动翻转的二进制分频计数器。',
+      en: 'Breaking feedback loops with a 1-Tick Delay yields memory: feeding back through a MUX creates a 1-bit register, while feeding back through NOT creates a binary frequency divider.',
+    },
+    realWorldNote: {
+      zh: '实物形态：D 触发器（74HC74）级联构成现代 CPU 的程序计数器（PC）与高速缓存寄存器。',
+      en: 'Real hardware: cascaded D flip-flops (74HC74) form CPU Program Counters and register banks.',
+    },
+  },
+  {
     id: 'arc8',
     era: 'pcb',
     chapterTag: { zh: '计算机组成 · 第六～十篇', en: 'Ch. 6–10 · Computer Architecture' },
@@ -99,6 +144,66 @@ export const CODEX_ENTRIES: CodexEntry[] = [
     realWorldNote: {
       zh: '实物形态：早期 8 位微处理器（如 Intel 8080 / MOS 6502 / Z80）与现代嵌入式 MCU 的精简蓝本。',
       en: 'Real hardware: spiritual sibling to early 8-bit microprocessors (6502, Z80) and modern RISC microcontrollers.',
+    },
+  },
+  {
+    id: 'kcl_bridge_power',
+    era: 'breadboard',
+    chapterTag: { zh: '大学电路 · 第二篇', en: 'Ch. 2 · Network Theorems' },
+    title: { zh: '基尔霍夫分流、惠斯通电桥与最大功率传输', en: 'KCL, Wheatstone Bridge & Max Power' },
+    formula: 'ΣI_in = ΣI_out  ·  R1/R2 = R3/R4  ·  P_max ⇔ R_L = r',
+    summary: {
+      zh: '并联节点满足电流守恒（KCL），支路电流与阻值成反比；惠斯通电桥在比例相等时桥间电压归零；当负载电阻等于电源内阻（阻抗匹配）时，负载获得最大输出功率。',
+      en: 'Current entering a junction equals current leaving (KCL); a Wheatstone bridge nulls at equal ratios; maximum power transfers to a load when R_L equals source internal resistance r.',
+    },
+    realWorldNote: {
+      zh: '实物形态：电子秤应变片电桥传感器、射频天线 50Ω 阻抗匹配网络与精密电流采样电路。',
+      en: 'Real hardware: load-cell bridge sensors in digital scales and 50Ω RF impedance matching networks.',
+    },
+  },
+  {
+    id: 'counters_branch',
+    era: 'pcb',
+    chapterTag: { zh: '时序与架构 · 第五～六篇', en: 'Ch. 5–6 · Counters & Branching' },
+    title: { zh: '边沿检测、二进制计数器与条件分支单元', en: 'Edge Detectors, Binary Counters & Branch Units' },
+    formula: 'Rise: A ∧ ¬A_prev  ·  Q1(t+1) = Q1 ⊕ Q0  ·  JMP = fn(Zero, Neg)',
+    summary: {
+      zh: '将输入与延迟一拍的历史值对比，即可提取上升沿、下降沿或双边沿脉冲；级联翻转单元构成二进制程序计数器（PC），配合条件跳转判定电路让 CPU 实现 if 与循环。',
+      en: 'Comparing current input against its 1-tick delayed history detects signal edges; cascading toggle bits forms a binary Program Counter (PC), while branch condition logic powers CPU loops.',
+    },
+    realWorldNote: {
+      zh: '实物形态：74HC161 同步二进制计数器、按键消抖脉冲整形电路以及现代 CPU 分支执行单元。',
+      en: 'Real hardware: 74HC161 synchronous counters, hardware edge triggers, and CPU branch evaluation units.',
+    },
+  },
+  {
+    id: 'kvl_rc_discharge',
+    era: 'breadboard',
+    chapterTag: { zh: '电路原理 · 第二篇完结', en: 'Ch. 2 Complete · KVL & Decay' },
+    title: { zh: '基尔霍夫电压定律与 RC 指数衰减', en: 'Kirchhoff’s Voltage Law & RC Discharge' },
+    formula: 'ΣU_loop = E  ·  V_c(t) = V₀ · e^(-t / RC)',
+    summary: {
+      zh: '沿闭合回路绕行一周，各串联电阻压降之和严格等于电源电动势（KVL）；预充电容经泄放电阻接地时，电压按指数曲线平滑衰减，在 1τ 后剩余 36.8%。',
+      en: 'Series voltage drops around any closed loop sum exactly to the source EMF (KVL); a charged capacitor bleeds exponentially through a resistor, retaining 36.8% after 1τ.',
+    },
+    realWorldNote: {
+      zh: '实物形态：高精度分压采样链、开关电源安规泄放电阻与电梯灯光缓灭延时模块。',
+      en: 'Real hardware: precision divider chains, safety bleeder resistors in power supplies, and fade-out dimmers.',
+    },
+  },
+  {
+    id: 'subtractor_accumulator',
+    era: 'pcb',
+    chapterTag: { zh: '算术与架构 · 第四～六篇', en: 'Ch. 4–6 · Subtractor, PC & Accumulator' },
+    title: { zh: '二进制减法器、复位 PC 与累加器数据通路', en: 'Subtractor, Resettable PC & Accumulator' },
+    formula: 'D = A ⊕ B ⊕ Bin  ·  PC(t+1) = RST ? 0 : PC+1  ·  ACC ← ACC + A',
+    summary: {
+      zh: '带借位减法器与数值比较器赋予硅片完整算术判断能力；将加法器与可写寄存器首尾闭环连接，便诞生了现代处理器核心——累加器（Accumulator）数据通路！',
+      en: 'Borrow subtractors and magnitude comparators complete binary arithmetic; closing the feedback loop between an adder and a register creates the classic CPU Accumulator datapath!',
+    },
+    realWorldNote: {
+      zh: '实物形态：早期 EDSAC 与 MOS 6502 处理器均以累加器（A 寄存器）为核心运算枢纽。',
+      en: 'Real hardware: historic architectures like EDSAC and MOS 6502 centered all arithmetic around an Accumulator register.',
     },
   },
 ];

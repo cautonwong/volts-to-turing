@@ -1,0 +1,271 @@
+import { BiText, StoryScene, StorySpeakerId } from '../sim/types';
+
+export interface StorySpeakerMeta {
+  id: StorySpeakerId;
+  name: BiText;
+  role: BiText;
+  accent: string;
+}
+
+export const STORY_SPEAKERS: Record<StorySpeakerId, StorySpeakerMeta> = {
+  chief_lin: {
+    id: 'chief_lin',
+    name: { zh: '总工程师 · 林澈', en: 'Chief Eng. Lin' },
+    role: { zh: '方舟号动力与芯片架构师', en: 'Ark Propulsion & Silicon Architect' },
+    accent: '#e0a84b',
+  },
+  spark_ai: {
+    id: 'spark_ai',
+    name: { zh: '休眠舱日志 · 火种', en: 'Ark Log · SPARK' },
+    role: { zh: '低功耗应急记录仪', en: 'Low-Power Recovery Beacon' },
+    accent: '#38bdf8',
+  },
+  nav_xia: {
+    id: 'nav_xia',
+    name: { zh: '领航员 · 夏岚', en: 'Navigator Xia' },
+    role: { zh: '星际航线与自动化专家', en: 'Astrogation & Robotics Lead' },
+    accent: '#22c55e',
+  },
+};
+
+export const STORY_SCENES: Record<string, StoryScene> = {
+  ch1_intro: {
+    id: 'ch1_intro',
+    era: 'workbench',
+    chapterBadge: { zh: '序章 · 文明火种苏醒', en: 'PROLOGUE · THE SPARK AWAKENS' },
+    title: { zh: '从一节化学电池开始', en: 'Starting from a Single Cell' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【应急广播】深空远征舰“方舟号”休眠舱遭遇微陨石撞击，主控计算机与能源总线全面损毁，仅剩手工维修实验台可用。',
+          en: '[EMERGENCY] Ark Expedition sleeper deck suffered micrometeorite damage. Mainframe and power buses are offline; only the oak repair bench remains.',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '别慌。只要我们掌握物理定律，就能从零重建整个人类电子文明——先用这节 6V 电池和铜线点亮应急灯，找回电学的第一缕光！',
+          en: 'Stay calm. As long as we know the laws of physics, we can rebuild electronics from scratch—starting by lighting our first tungsten lamp with a 6V cell!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '记住：先掌握闭合回路、短路防护、串并联、欧姆定律与电磁继电器。只有打牢基础，我们才能一步步造出重返航线的计算机。',
+          en: 'Master closed loops, short-circuit safety, series/parallel networks, Ohm’s Law, and relays. Every step brings us closer to restoring ship navigation.',
+        },
+      },
+    ],
+  },
+  ch2_intro: {
+    id: 'ch2_intro',
+    era: 'breadboard',
+    chapterBadge: { zh: '第二篇 · 模拟电路与半导体', en: 'CHAPTER 2 · ANALOG & SEMICONDUCTORS' },
+    title: { zh: '踏入面包板与硅晶体时代', en: 'Into the Breadboard & Silicon Era' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '太棒了！照明与电磁继电器已经恢复。现在我们搬到精密实验面包板上，启动实时示波器，进入真正的电子工程领域。',
+          en: 'Lighting and electromagnetic relays are back online! Now we move onto the precision breadboard with a live oscilloscope.',
+        },
+      },
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【技术蓝图已解码】本阶段需攻克：三端分压器、RC 电容充放电、二极管单向导电、机械继电器逻辑门，以及终极的 4 管 CMOS 与非门！',
+          en: '[BLUEPRINT DECODED] Objectives: Voltage Dividers, RC Transients, Diode Valves, Mechanical Relay Logic, and the 4-MOSFET CMOS NAND Gate!',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '一旦用硅基 MOSFET 铸造出零静态功耗的 CMOS 与非门，我们就能把连续电压封装成纯粹的 0 与 1，跨入数字计算机纪元！',
+          en: 'Once we forge a near-zero static power CMOS NAND gate out of MOSFETs, we can abstract continuous voltage into pure 0s and 1s!',
+        },
+      },
+    ],
+  },
+  ch3_intro: {
+    id: 'ch3_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第三篇 · 数字抽象纪元', en: 'CHAPTER 3 · THE DIGITAL ERA' },
+    title: { zh: '万物皆由与非门（NAND）而生', en: 'Everything Built from NAND' },
+    lines: [
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '我们做到了！绿色 PCB 蓝图已上线，0V 成为逻辑 0，5V 成为逻辑 1——而且你随时可以透视任意 NAND 门内部的 4 颗真实晶体管！',
+          en: 'We made it! Our dark PCB blueprint is live: 0V is 0, 5V is 1—and you can X-Ray any NAND gate anytime to inspect its 4 live MOSFETs!',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '根据功能完备性定理，只凭 NAND 一种门，我们就能推导构造出 NOT、AND、OR、NOR、XOR 与 XNOR 全部基础逻辑砖块。出发吧！',
+          en: 'By functional completeness, NAND alone lets us derive NOT, AND, OR, NOR, XOR, and XNOR. Let’s forge our digital toolkit!',
+        },
+      },
+    ],
+  },
+  ch4_intro: {
+    id: 'ch4_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第四篇 · 二进制与算术', en: 'CHAPTER 4 · BINARY ARITHMETIC' },
+    title: { zh: '教会硅片做数学运算', en: 'Teaching Silicon to Calculate' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '逻辑门已经齐备。接下来我们要搭建数据选择器（MUX）、半加器、全加器与多位行波加法器——让电流第一次真正理解“1 + 1 = 10”！',
+          en: 'Our logic gates are ready. Next: Multiplexers, Half Adders, Full Adders, and Ripple Adders—teaching electricity to compute 1 + 1 = 10!',
+        },
+      },
+    ],
+  },
+  ch5_intro: {
+    id: 'ch5_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第五篇 · 时序逻辑与记忆', en: 'CHAPTER 5 · SEQUENTIAL MEMORY' },
+    title: { zh: '赋予电路“时间”与“记忆”', en: 'Giving Silicon Time & Memory' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【告警提示】纯组合逻辑没有记忆，且直接首尾相连会引发零延迟死循环。接入 1-Tick 延迟线（DELAY），打破时间悖论！',
+          en: '[NOTICE] Combinational logic forgets instantly and direct loops cause zero-delay cycles. Use a 1-Tick Delay Line to introduce clocked state!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '有了 1 位存储单元（锁存器）和翻转计数器（程序计数器 PC 的雏形），计算机终于能记住数据并一步步推进节拍了！',
+          en: 'With a 1-bit Memory Latch and a Toggle Counter (the seed of a Program Counter), our machine can remember state and tick forward!',
+        },
+      },
+    ],
+  },
+  ch6_intro: {
+    id: 'ch6_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第六篇 · ARC-8 硬件架构', en: 'CHAPTER 6 · ARC-8 CPU HARDWARE' },
+    title: { zh: '亲手拼装飞船主控处理器', en: 'Wiring the Ship’s Mainframe CPU' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '所有积木已集齐：逻辑门、加法器、选择器与存储单元！现在正式组装我们的自研 8 位冯·诺依曼架构处理器——ARC-8！',
+          en: 'Every building block is ready: gates, adders, muxes, and latches! Now let’s wire the core subsystems of our own 8-bit CPU—ARC-8!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '先造出 2-4 指令译码器（把机器码高 2 位译码为 IMM / ALU / MOV / JMP 控制信号），再拼出可编程 ALU 切片！',
+          en: 'First build the 2-to-4 Opcode Decoder (decoding IMM, ALU, MOV, JMP), then wire a Programmable ALU Slice!',
+        },
+      },
+    ],
+  },
+  ch7_intro: {
+    id: 'ch7_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第七篇 · ARC-8 汇编启蒙', en: 'CHAPTER 7 · ARC-8 ASSEMBLY BASICS' },
+    title: { zh: 'ARC-8 启动！编写你的机器程序', en: 'ARC-8 Online! Write Machine Programs' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【系统自检通过】ARC-8 8 位计算机全线通电：6 组通用寄存器（R0–R5）、ALU 与 I/O 外设总线运行正常！',
+          en: '[SELF-TEST OK] ARC-8 8-bit computer powered up: registers R0–R5, ALU, and I/O bus nominal!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '先掌握 ARC-8 汇编四大核心招式：立即数加五、条件分支比较、传感器位掩码与软件循环乘法！',
+          en: 'Master the four fundamentals of ARC-8 assembly: immediate math, conditional branching, sensor bitmasking, and loop multiplication!',
+        },
+      },
+    ],
+  },
+  ch8_intro: {
+    id: 'ch8_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第八篇 · 经典算法工程', en: 'CHAPTER 8 · CLASSIC ALGORITHMS' },
+    title: { zh: '图灵完备的威力：用极简指令征服经典算法', en: 'Turing Completeness Unleashed' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '你亲手造出的 ARC-8 虽只有 6 个寄存器和 8 位总线，但它已经具备完整的图灵完备算力——足以运行人类文明最经典的数学与通信算法！',
+          en: 'Your homemade ARC-8 has only 6 registers and an 8-bit bus, yet it is fully Turing-complete—capable of running classic mathematical and cipher algorithms!',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '本篇试炼：比特计数 Popcount、软件整数除法、欧几里得最大公约数 GCD、星际异或流加密，以及斐波那契星图数列！',
+          en: 'Chapter gauntlet: Bit Popcount, Software Integer Division, Euclidean GCD, XOR Stream Cipher, and the Fibonacci Starmap!',
+        },
+      },
+    ],
+  },
+  ch9_intro: {
+    id: 'ch9_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第九篇 · 算法进阶与星际突围', en: 'CHAPTER 9 · DATA STRUCTURES & ESCAPE' },
+    title: { zh: '从数据流排序到自主迷宫突围', en: 'From Data Streams to Autonomous Escape' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【导航警报】方舟号深空跃迁协议已进入最终阶段，需要对传感器数据流完成有符号绝对值、取模周期、位权映射、流式极值与升序排序校验。',
+          en: '[NAV ALERT] Deep-space jump calibration entering final phase: signed absolute value, modulo cycles, 2^N bit masks, streaming max, and sorting required.',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '全部数据算法通过后，我们将把 ARC-8 接入主控维修机器人——用你自己写出的汇编程序，带它独自走出受损管道迷宫，重燃方舟星际航线！',
+          en: 'Once data routines pass, we link ARC-8 into the maintenance rover—guiding it autonomously out of the damaged conduit maze to rekindle our voyage!',
+        },
+      },
+    ],
+  },
+  grand_finale: {
+    id: 'grand_finale',
+    era: 'pcb',
+    chapterBadge: { zh: '终章 · 文明火种重燃', en: 'EPILOGUE · CIVILIZATION REKINDLED' },
+    title: { zh: '从一节电池，到一台可编程计算机', en: 'From a Single Battery to a Programmable Computer' },
+    lines: [
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '维修机器人成功穿过受损管道抵达主控闸口！星际跃迁导航引擎已重新锁定家园坐标！',
+          en: 'The maintenance rover navigated the damaged conduit and reached the main lock! Interstellar navigation is back online!',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '回望来路，简直不可思议：我们从木桌上的一节 6V 电池和钨丝灯泡出发，亲手验证欧姆定律、RC 暂态与 4 管 CMOS，一路铸造出属于自己的 ARC-8 计算机并用汇编让它自主思考。',
+          en: 'Look how far we’ve come: from one 6V battery and tungsten lamp, through Ohm’s Law, RC curves, and 4-MOSFET CMOS, all the way to programming our own ARC-8 computer.',
+        },
+      },
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【方舟号最高荣誉授予】首席架构师勋章已点亮。物理电学与数字逻辑双自由沙盒永久开放，继续你的无限创造吧！',
+          en: '[ARK HIGHEST HONOR] Golden Silicon Architect badge awarded. Both Analog and Digital Sandboxes remain open for your next inventions!',
+        },
+      },
+    ],
+  },
+};
+
+export function getStoryScene(id?: string): StoryScene | null {
+  if (!id) return null;
+  return STORY_SCENES[id] ?? null;
+}

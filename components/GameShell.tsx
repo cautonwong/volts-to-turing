@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CHAPTERS, LEVELS, getLevelById } from '@/lib/data/levels';
+import { getStoryScene } from '@/lib/data/story';
 import {
   createTransientState,
   solveAnalogCircuit,
@@ -26,7 +27,9 @@ import {
   AbstractionLeapModal,
   CmosXRayModal,
   CodexModal,
+  GrandFinaleModal,
   PauseModal,
+  StoryCutsceneModal,
   TechTreeModal,
   VictoryModal,
 } from './GameModals';
@@ -38,6 +41,7 @@ import {
   Globe,
   HelpCircle,
   Map as MapIcon,
+  MessageSquareText,
   Pause,
   RotateCcw,
   RotateCw,
@@ -143,6 +147,9 @@ export default function GameShell() {
   const [showCodex, setShowCodex] = useState(false);
   const [showXRay, setShowXRay] = useState(false);
   const [showLeapModal, setShowLeapModal] = useState(false);
+  const [showFinaleModal, setShowFinaleModal] = useState(false);
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [seenStories, setSeenStories] = useState<string[]>([]);
   const [mobileDeckOpen, setMobileDeckOpen] = useState(false);
   const [lastOutcome, setLastOutcome] = useState<LevelVerificationOutcome | null>(null);
 
@@ -163,6 +170,7 @@ export default function GameShell() {
           if (parsed.scores) setScores(parsed.scores);
           if (typeof parsed.academyMode === 'boolean') setAcademyMode(parsed.academyMode);
           if (parsed.lang === 'en' || parsed.lang === 'zh') setLang(parsed.lang);
+          if (Array.isArray(parsed.seenStories)) setSeenStories(parsed.seenStories);
         }
       } catch {
         // Ignore corrupt storage
@@ -181,12 +189,12 @@ export default function GameShell() {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ scores, academyMode, lang })
+        JSON.stringify({ scores, academyMode, lang, seenStories })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [scores, academyMode, lang]);
+  }, [scores, academyMode, lang, seenStories]);
 
   // Sync document.body.dataset.state for game shell state machine
   useEffect(() => {
@@ -217,12 +225,24 @@ export default function GameShell() {
     setUndoStack([]);
   }, []);
 
+  const openStoryScene = useCallback((sceneId: string) => {
+    setActiveStoryId(sceneId);
+    setSeenStories((prev) => (prev.includes(sceneId) ? prev : [...prev, sceneId]));
+  }, []);
+
   const switchLevel = useCallback(
-    (targetLevelId: string) => {
+    (targetLevelId: string, triggerStoryIfUnseen = true) => {
+      const targetLvl = getLevelById(targetLevelId);
       setLevelId(targetLevelId);
       loadLevelData(targetLevelId);
+      if (triggerStoryIfUnseen && targetLvl.objective.kind !== 'sandbox') {
+        const ch = CHAPTERS.find((c) => c.id === targetLvl.chapterId);
+        if (ch?.storySceneId && !seenStories.includes(ch.storySceneId)) {
+          openStoryScene(ch.storySceneId);
+        }
+      }
     },
-    [loadLevelData]
+    [loadLevelData, seenStories, openStoryScene]
   );
 
   // Real-time RC transient stepping + oscilloscope sampling (12Hz discrete update)
@@ -284,11 +304,14 @@ export default function GameShell() {
     });
   }, [level, digitalComponents, digitalWires]);
 
-  // Live CMOS truth table preview for 2-15 / 2-16
+  // Live analog logic truth table preview for 2-11 / 2-12 / 2-13 / 2-14 / 2-15 / 2-16
   const liveAnalogCmosVerify = useMemo(() => {
     if (
       level.engine !== 'analog' ||
-      (level.objective.kind !== 'analog_cmos_not' &&
+      (level.objective.kind !== 'analog_diode_or' &&
+        level.objective.kind !== 'analog_diode_and' &&
+        level.objective.kind !== 'analog_relay_not' &&
+        level.objective.kind !== 'analog_cmos_not' &&
         level.objective.kind !== 'analog_cmos_nand')
     ) {
       return null;
@@ -562,6 +585,9 @@ export default function GameShell() {
       if (level.triggersAbstractionLeap) {
         soundFx.playAbstractionLeap();
         setShowLeapModal(true);
+      } else if (level.triggersGrandFinale) {
+        soundFx.playAbstractionLeap();
+        setShowFinaleModal(true);
       } else {
         soundFx.playVictory();
         setScreen('gameover');
@@ -662,23 +688,26 @@ export default function GameShell() {
       data-testid="game-shell"
     >
       {/* ==================== TOP COMPACT GAMEPLAY HUD BAR ==================== */}
-      <div className="h-13 shrink-0 px-3 md:px-4 flex items-center justify-between gap-3 bg-[#131c24] border-b border-[#243240]">
+      <div className="h-13 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 bg-[#131c24] border-b border-[#243240]">
         {/* Left: Tech Tree + Current Level Title */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setShowTechTree(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#1c2834] hover:bg-[#253545] text-[#faf6ee] border border-[#304254] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+            aria-label={lang === 'zh' ? '科技树' : 'Tech Tree'}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-[#1c2834] hover:bg-[#253545] text-[#faf6ee] border border-[#304254] rounded-md cursor-pointer whitespace-nowrap shrink-0"
           >
             <MapIcon className="w-3.5 h-3.5 text-[#e0a84b]" />
-            <span>{lang === 'zh' ? '科技树' : 'Tech Tree'}</span>
+            <span className="hidden sm:inline">
+              {lang === 'zh' ? '科技树' : 'Tech Tree'}
+            </span>
           </button>
 
-          <div className="min-w-0 flex items-baseline gap-2 truncate">
+          <div className="min-w-0 flex items-baseline gap-1.5 sm:gap-2 truncate">
             <span className="font-mono text-xs font-bold text-[#e0a84b] shrink-0">
               {level.code}
             </span>
-            <h1 className="text-sm font-bold text-[#faf6ee] truncate">
+            <h1 className="text-xs sm:text-sm font-bold text-[#faf6ee] truncate">
               {level.title[lang]}
             </h1>
             <span className="hidden xl:inline text-xs text-[#94a3b8] truncate">
@@ -688,7 +717,7 @@ export default function GameShell() {
         </div>
 
         {/* Center/Right Primary Simulation & Utility Actions */}
-        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
           {level.engine === 'digital' &&
             digitalComponents.some((c) => c.type === 'delay') && (
               <button
@@ -699,10 +728,13 @@ export default function GameShell() {
                     soundFx.playSwitchClick();
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#3b1d5e] hover:bg-[#4c267a] text-[#e9d5ff] border border-[#7e22ce]/60 rounded-md cursor-pointer whitespace-nowrap"
+                aria-label={lang === 'zh' ? '单步时钟' : 'Step Clock'}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-[#3b1d5e] hover:bg-[#4c267a] text-[#e9d5ff] border border-[#7e22ce]/60 rounded-md cursor-pointer whitespace-nowrap"
               >
                 <Clock className="w-3.5 h-3.5" />
-                <span>{lang === 'zh' ? '单步时钟' : 'Step Clock'}</span>
+                <span className="hidden sm:inline">
+                  {lang === 'zh' ? '单步时钟' : 'Step Clock'}
+                </span>
               </button>
             )}
 
@@ -711,7 +743,7 @@ export default function GameShell() {
               type="button"
               onClick={handleVerify}
               data-testid="verify-button"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] rounded-md shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] rounded-md shadow-sm transition-colors cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{lang === 'zh' ? '验证测试' : 'Verify'}</span>
@@ -724,7 +756,7 @@ export default function GameShell() {
               onClick={handleUndo}
               disabled={undoStack.length === 0}
               aria-label={lang === 'zh' ? '撤销' : 'Undo'}
-              className="p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
+              className="hidden sm:inline-flex p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -977,8 +1009,21 @@ export default function GameShell() {
           <div className="p-4 space-y-5">
             {/* Mission Brief */}
             <section className="space-y-1.5">
-              <div className="text-[11px] font-medium text-[#e0a84b]">
-                {level.conceptTag[lang]}
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-medium text-[#e0a84b]">
+                  {level.conceptTag[lang]}
+                </div>
+                {chapterMeta?.storySceneId && (
+                  <button
+                    type="button"
+                    onClick={() => openStoryScene(chapterMeta.storySceneId!)}
+                    data-testid="replay-chapter-story"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#cbd5e1] hover:text-[#e0a84b] bg-[#16202a] border border-[#273847] rounded cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <MessageSquareText className="w-3 h-3 text-[#e0a84b]" />
+                    <span>{lang === 'zh' ? '剧情' : 'Story'}</span>
+                  </button>
+                )}
               </div>
               <p className="text-xs text-[#94a3b8] leading-relaxed">
                 {level.storyBrief[lang]}
@@ -1038,7 +1083,7 @@ export default function GameShell() {
                   </div>
                 </div>
 
-                {selectedAnalog.type === 'resistor' && (
+                {selectedAnalog.type === 'resistor' && !selectedAnalog.locked && (
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs font-mono tabular-nums text-[#cbd5e1]">
                       <span>{lang === 'zh' ? '电阻阻值 R' : 'Resistance R'}</span>
@@ -1217,7 +1262,14 @@ export default function GameShell() {
             {liveAnalogCmosVerify?.analogTruthRows && (
               <section className="pt-2 border-t border-[#22313f] space-y-2">
                 <div className="text-xs font-semibold text-[#cbd5e1]">
-                  {lang === 'zh' ? 'CMOS 四态电平核对' : 'CMOS Voltage Verification'}
+                  {level.objective.kind === 'analog_cmos_not' ||
+                  level.objective.kind === 'analog_cmos_nand'
+                    ? lang === 'zh'
+                      ? 'CMOS 电平核对'
+                      : 'CMOS Voltage Verification'
+                    : lang === 'zh'
+                      ? '模拟逻辑电平核对'
+                      : 'Analog Logic Voltage Check'}
                 </div>
                 <table className="w-full text-[11px] font-mono tabular-nums bg-[#0c1319] border border-[#202f3d] rounded overflow-hidden">
                   <thead className="bg-[#15202b] text-[#94a3b8]">
@@ -1377,6 +1429,7 @@ export default function GameShell() {
             switchLevel(id);
             setScreen('playing');
           }}
+          onPlayStory={(sceneId) => openStoryScene(sceneId)}
           onClose={() => setShowTechTree(false)}
         />
       )}
@@ -1389,6 +1442,15 @@ export default function GameShell() {
         <CmosXRayModal lang={lang} onClose={() => setShowXRay(false)} />
       )}
 
+      {activeStoryId && getStoryScene(activeStoryId) && (
+        <StoryCutsceneModal
+          key={activeStoryId}
+          lang={lang}
+          scene={getStoryScene(activeStoryId)!}
+          onClose={() => setActiveStoryId(null)}
+        />
+      )}
+
       {showLeapModal && (
         <AbstractionLeapModal
           lang={lang}
@@ -1397,6 +1459,29 @@ export default function GameShell() {
             switchLevel('3-03');
             setScreen('playing');
           }}
+        />
+      )}
+
+      {showFinaleModal && (
+        <GrandFinaleModal
+          lang={lang}
+          completedCount={completedCount}
+          totalCount={campaignLevels.length}
+          ticks={lastOutcome?.metric ?? 0}
+          onPlayEpilogueStory={() => {
+            setShowFinaleModal(false);
+            openStoryScene('grand_finale');
+          }}
+          onOpenSandbox={() => {
+            setShowFinaleModal(false);
+            switchLevel('sandbox-analog', false);
+            setScreen('playing');
+          }}
+          onOpenTechTree={() => {
+            setShowFinaleModal(false);
+            setShowTechTree(true);
+          }}
+          onClose={() => setShowFinaleModal(false)}
         />
       )}
 

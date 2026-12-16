@@ -1,4 +1,8 @@
 import { ChapterMeta, GameLevel } from '../sim/types';
+import { EXPANSION_LEVELS } from './levelsExpansion';
+import { EXPANSION_LEVELS_W2 } from './levelsExpansionWave2';
+import { EXPANSION_LEVELS_W3 } from './levelsExpansionWave3';
+import { EXPANSION_LEVELS_W4 } from './levelsExpansionWave4';
 
 export const CHAPTERS: ChapterMeta[] = [
   {
@@ -8,9 +12,10 @@ export const CHAPTERS: ChapterMeta[] = [
     era: 'workbench',
     engine: 'analog',
     totalGddLevels: 12,
+    storySceneId: 'ch1_intro',
     summary: {
-      zh: '从第一盏钨丝灯泡出发，掌握回路、短路防护、串并联、双控开关、欧姆定律与电磁继电器。',
-      en: 'Master complete loops, short-circuit protection, series/parallel wiring, SPDT switches, Ohm’s Law, and relays.',
+      zh: '从第一盏钨丝灯泡出发，掌握回路、短路防护、串并联、双控开关、欧姆定律、等效电阻与电磁继电器。',
+      en: 'Master complete loops, short-circuit protection, series/parallel wiring, SPDT switches, Ohm’s Law, equivalent resistance, and relays.',
     },
   },
   {
@@ -20,9 +25,10 @@ export const CHAPTERS: ChapterMeta[] = [
     era: 'breadboard',
     engine: 'analog',
     totalGddLevels: 16,
+    storySceneId: 'ch2_intro',
     summary: {
-      zh: '掌握分压接法、RC 充放电示波器观测、CMOS 反相器，并亲手用 4 个 MOSFET 搭出创世 CMOS NAND 门！',
-      en: 'Build voltage dividers, inspect RC transients on an oscilloscope, and craft a 4-MOSFET CMOS NAND gate.',
+      zh: '掌握分压接法、RC 充放电示波器观测、二极管单向阀、机械继电器非门，并亲手用 4 个 MOSFET 搭出创世 CMOS NAND 门！',
+      en: 'Build voltage dividers, inspect RC transients, wire diode valves & relay NOT gates, and craft a 4-MOSFET CMOS NAND gate.',
     },
   },
   {
@@ -32,9 +38,10 @@ export const CHAPTERS: ChapterMeta[] = [
     era: 'pcb',
     engine: 'digital',
     totalGddLevels: 12,
+    storySceneId: 'ch3_intro',
     summary: {
-      zh: '完成数字抽象跃迁！仅用刚刚封装的万能与非门（NAND），逐一构建 NOT、OR、AND 与 XOR。',
-      en: 'After the Digital Abstraction Leap, construct NOT, OR, AND, and XOR purely from your CMOS NAND gate.',
+      zh: '完成数字抽象跃迁！仅用刚刚封装的万能与非门（NAND），逐一构建 NOT、AND、OR、NOR、XOR 与 XNOR。',
+      en: 'After the Digital Abstraction Leap, construct NOT, AND, OR, NOR, XOR, and XNOR purely from your CMOS NAND gate.',
     },
   },
   {
@@ -44,33 +51,75 @@ export const CHAPTERS: ChapterMeta[] = [
     era: 'pcb',
     engine: 'digital',
     totalGddLevels: 15,
+    storySceneId: 'ch4_intro',
     summary: {
-      zh: '赋予电路数学能力：从半加器到全加器，解锁二进制加法与算术逻辑单元（ALU）基石。',
-      en: 'Teach silicon to calculate: build Half Adders and Full Adders to form the bedrock of an ALU.',
+      zh: '赋予电路路由与数学能力：亲手造出 2:1 数据选择器、半加器、全加器与 2 位行波进位加法器！',
+      en: 'Teach silicon to route and calculate: build a 2:1 MUX, Half Adder, Full Adder, and 2-Bit Ripple-Carry Adder.',
     },
   },
   {
     id: 5,
     title: { zh: '第五篇：时序逻辑与存储篇', en: 'Chapter 5: Sequential Logic & Memory' },
-    schoolStage: { zh: '触发器与寄存器', en: 'Latches & Registers' },
+    schoolStage: { zh: '触发器与寄存器', en: 'Latches & Counters' },
     era: 'pcb',
     engine: 'digital',
     totalGddLevels: 11,
+    storySceneId: 'ch5_intro',
     summary: {
-      zh: '打破零延迟死循环，利用延迟线与多路复用器造出能永久保存状态的 1 位内存单元。',
-      en: 'Break combinational cycles using clock delay lines and multiplexers to forge 1-bit memory.',
+      zh: '打破零延迟死循环，利用延迟线与选择器造出 1 位内存单元与程序计数器（PC）雏形——二进制翻转计数器。',
+      en: 'Break combinational cycles using clock delay lines to forge 1-bit memory and a binary toggle counter.',
     },
   },
   {
     id: 6,
-    title: { zh: '第六～十篇：ARC-8 CPU 与汇编算法', en: 'Chapters 6–10: ARC-8 CPU & Assembly' },
-    schoolStage: { zh: '计算机体系结构与算法', en: 'CPU Architecture & Assembly' },
+    title: { zh: '第六篇：ARC-8 CPU 硬件搭建篇', en: 'Chapter 6: ARC-8 CPU Hardware' },
+    schoolStage: { zh: '处理器架构与数据通路', en: 'CPU Datapath & Control' },
+    era: 'pcb',
+    engine: 'digital',
+    totalGddLevels: 14,
+    storySceneId: 'ch6_intro',
+    summary: {
+      zh: '将所有模块合体！亲手接线组装 ARC-8 2-4 指令译码器与可编程 ALU 切片，点亮飞船主控处理器硬件。',
+      en: 'Wire the core subsystems of your ARC-8 processor: the 2-to-4 Opcode Decoder and a Programmable ALU Slice.',
+    },
+  },
+  {
+    id: 7,
+    title: { zh: '第七篇：ARC-8 汇编基础篇', en: 'Chapter 7: ARC-8 Assembly Basics' },
+    schoolStage: { zh: '机器指令与分支循环', en: 'Assembly Fundamentals' },
     era: 'pcb',
     engine: 'assembly',
-    totalGddLevels: 44,
+    totalGddLevels: 12,
+    storySceneId: 'ch7_intro',
     summary: {
-      zh: '在自己从一节电池造出的 ARC-8 8 位计算机上编写汇编代码，完成算术、位掩码与迷宫自动寻路！',
-      en: 'Write assembly on your own ARC-8 8-bit computer to solve I/O math, bitmasking, and autonomous maze navigation.',
+      zh: '在你从一节电池造出的 ARC-8 8 位计算机上编写汇编代码，掌握立即数运算、条件分支、位掩码与软件循环乘法！',
+      en: 'Write your first assembly programs on ARC-8: immediate math, conditional branching, bitmasking, and loop multiplication!',
+    },
+  },
+  {
+    id: 8,
+    title: { zh: '第八篇：ARC-8 经典算法篇', en: 'Chapter 8: Classic ARC-8 Algorithms' },
+    schoolStage: { zh: '计算机经典算法', en: 'Classic CS Algorithms' },
+    era: 'pcb',
+    engine: 'assembly',
+    totalGddLevels: 10,
+    storySceneId: 'ch8_intro',
+    summary: {
+      zh: '用极简 6 寄存器征服计算机科学经典：比特计数 Popcount、软件除法、欧几里得 GCD、XOR 流加密与斐波那契星图！',
+      en: 'Conquer classic algorithms with 6 registers: Popcount, Integer Division, Euclidean GCD, XOR Cipher, and Fibonacci!',
+    },
+  },
+  {
+    id: 9,
+    title: { zh: '第九篇：数据结构与终极星际挑战', en: 'Chapter 9: Data Structures & Final Escape' },
+    schoolStage: { zh: '数据流处理与自主寻路', en: 'Data Streams & Maze Robotics' },
+    era: 'pcb',
+    engine: 'assembly',
+    totalGddLevels: 12,
+    storySceneId: 'ch9_intro',
+    summary: {
+      zh: '攻克补码绝对值、取模周期、2^N 位权映射、流式最大值、双数升序排序，并编写汇编让维修机器人自主走出迷宫！',
+      en: 'Master signed abs, modulo, 2^N bit masks, streaming max, 2-value sorting, and autonomous robot maze escape!',
     },
   },
 ];
@@ -221,6 +270,8 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 2,
     benchmarkMetric: 30,
   },
+  EXPANSION_LEVELS['1-03'],
+  EXPANSION_LEVELS['1-04'],
   {
     id: '1-05',
     code: '1-05',
@@ -364,6 +415,7 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 4,
     benchmarkMetric: 54,
   },
+  EXPANSION_LEVELS['1-07'],
   {
     id: '1-08',
     code: '1-08',
@@ -432,6 +484,9 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 3,
     benchmarkMetric: 23,
   },
+  EXPANSION_LEVELS_W2['1-09'],
+  EXPANSION_LEVELS_W2['1-10'],
+  EXPANSION_LEVELS_W2['1-11'],
   {
     id: '1-12',
     code: '1-12',
@@ -580,6 +635,11 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 4,
     benchmarkMetric: 30,
   },
+  EXPANSION_LEVELS_W2['2-02'],
+  EXPANSION_LEVELS_W4['2-03'],
+  EXPANSION_LEVELS_W3['2-04'],
+  EXPANSION_LEVELS_W2['2-05'],
+  EXPANSION_LEVELS_W3['2-06'],
   {
     id: '2-07',
     code: '2-07',
@@ -658,6 +718,13 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 6,
     benchmarkMetric: 50,
   },
+  EXPANSION_LEVELS_W3['2-08'],
+  EXPANSION_LEVELS_W4['2-09'],
+  EXPANSION_LEVELS['2-10'],
+  EXPANSION_LEVELS_W2['2-11'],
+  EXPANSION_LEVELS_W3['2-12'],
+  EXPANSION_LEVELS_W2['2-13'],
+  EXPANSION_LEVELS['2-14'],
   {
     id: '2-15',
     code: '2-15',
@@ -839,6 +906,8 @@ export const LEVELS: GameLevel[] = [
   },
 
   /* ======================= CHAPTER 3: BASIC DIGITAL LOGIC ======================= */
+  EXPANSION_LEVELS_W2['3-01'],
+  EXPANSION_LEVELS_W3['3-02'],
   {
     id: '3-03',
     code: '3-03',
@@ -906,6 +975,8 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 2,
     benchmarkMetric: 2,
   },
+  EXPANSION_LEVELS_W2['3-04'],
+  EXPANSION_LEVELS_W3['3-05'],
   {
     id: '3-06',
     code: '3-06',
@@ -979,6 +1050,8 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 4,
     benchmarkMetric: 3,
   },
+  EXPANSION_LEVELS['3-07'],
+  EXPANSION_LEVELS['3-08'],
   {
     id: '3-09',
     code: '3-09',
@@ -1056,8 +1129,18 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 8,
     benchmarkMetric: 6,
   },
+  EXPANSION_LEVELS['3-10'],
+  EXPANSION_LEVELS_W2['3-11'],
+  EXPANSION_LEVELS_W3['3-12'],
 
   /* ======================= CHAPTER 4: BINARY ARITHMETIC ======================= */
+  EXPANSION_LEVELS_W3['4-01'],
+  EXPANSION_LEVELS_W2['4-02'],
+  EXPANSION_LEVELS_W3['4-03'],
+  EXPANSION_LEVELS_W4['4-04'],
+  EXPANSION_LEVELS['4-05'],
+  EXPANSION_LEVELS_W2['4-06'],
+  EXPANSION_LEVELS_W3['4-07'],
   {
     id: '4-08',
     code: '4-08',
@@ -1221,8 +1304,21 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 17,
     benchmarkMetric: 13,
   },
+  EXPANSION_LEVELS_W3['4-10'],
+  EXPANSION_LEVELS['4-11'],
+  EXPANSION_LEVELS_W2['4-12'],
+  EXPANSION_LEVELS_W4['4-13'],
+  EXPANSION_LEVELS_W4['4-14'],
+  EXPANSION_LEVELS_W4['4-15'],
 
   /* ======================= CHAPTER 5: SEQUENTIAL MEMORY ======================= */
+  EXPANSION_LEVELS_W4['5-01'],
+  EXPANSION_LEVELS_W4['5-02'],
+  EXPANSION_LEVELS_W4['5-03'],
+  EXPANSION_LEVELS_W2['5-04'],
+  EXPANSION_LEVELS_W3['5-05'],
+  EXPANSION_LEVELS_W3['5-06'],
+  EXPANSION_LEVELS_W4['5-07'],
   {
     id: '5-08',
     code: '5-08',
@@ -1289,12 +1385,27 @@ export const LEVELS: GameLevel[] = [
     benchmarkCost: 10,
     benchmarkMetric: 4,
   },
+  EXPANSION_LEVELS_W2['5-09'],
+  EXPANSION_LEVELS['5-10'],
+  EXPANSION_LEVELS_W3['5-11'],
+
+  /* ======================= CHAPTER 6: ARC-8 CPU HARDWARE ======================= */
+  EXPANSION_LEVELS['6-01'],
+  EXPANSION_LEVELS_W2['6-02'],
+  EXPANSION_LEVELS_W2['6-03'],
+  EXPANSION_LEVELS['6-04'],
+  EXPANSION_LEVELS_W3['6-05'],
+  EXPANSION_LEVELS_W3['6-06'],
+  EXPANSION_LEVELS_W4['6-07'],
+  EXPANSION_LEVELS_W4['6-08'],
+  EXPANSION_LEVELS_W4['6-09'],
+  EXPANSION_LEVELS_W4['6-10'],
 
   /* ======================= CHAPTER 7: ARC-8 CPU & ASSEMBLY ======================= */
   {
     id: '7-01',
     code: '7-01',
-    chapterId: 6,
+    chapterId: 7,
     era: 'pcb',
     engine: 'assembly',
     title: { zh: '加五运算 (ARC-8 汇编首秀)', en: 'Add 5 (ARC-8 First Program)' },
@@ -1353,10 +1464,11 @@ MOV R3, OUT`,
     benchmarkCost: 5,
     benchmarkMetric: 20,
   },
+  EXPANSION_LEVELS['7-02'],
   {
     id: '7-03',
     code: '7-03',
-    chapterId: 6,
+    chapterId: 7,
     era: 'pcb',
     engine: 'assembly',
     title: { zh: '掩码时刻 (Bitmasking)', en: 'Masking Time' },
@@ -1415,13 +1527,38 @@ loop:
     benchmarkCost: 7,
     benchmarkMetric: 32,
   },
+  EXPANSION_LEVELS['7-04'],
+  EXPANSION_LEVELS_W4['7-07'],
+  EXPANSION_LEVELS_W4['7-08'],
+  EXPANSION_LEVELS_W4['7-09'],
+  EXPANSION_LEVELS_W4['7-10'],
+
+  /* ======================= CHAPTER 8: ADVANCED ARC-8 ALGORITHMS ======================= */
+  EXPANSION_LEVELS_W2['8-01'],
+  EXPANSION_LEVELS_W2['8-02'],
+  EXPANSION_LEVELS_W2['8-03'],
+  EXPANSION_LEVELS_W2['8-04'],
+  EXPANSION_LEVELS['7-05'],
+  EXPANSION_LEVELS_W4['8-06'],
+  EXPANSION_LEVELS_W4['8-07'],
+  EXPANSION_LEVELS_W4['8-08'],
+
+  /* ======================= CHAPTER 9: DATA STRUCTURES & FINAL ESCAPE ======================= */
+  EXPANSION_LEVELS_W3['9-01'],
+  EXPANSION_LEVELS_W3['9-02'],
+  EXPANSION_LEVELS_W3['9-03'],
+  EXPANSION_LEVELS_W3['9-04'],
+  EXPANSION_LEVELS_W3['9-05'],
+  EXPANSION_LEVELS_W4['9-07'],
+  EXPANSION_LEVELS_W4['9-08'],
   {
     id: '7-06',
-    code: '7-06',
-    chapterId: 6,
+    code: '9-08',
+    chapterId: 9,
     era: 'pcb',
     engine: 'assembly',
     isBoss: true,
+    triggersGrandFinale: true,
     title: { zh: '迷宫突围 (The Maze)', en: 'The Maze (Autonomous Robot)' },
     subtitle: { zh: '终极挑战：手写右手法则寻路汇编！', en: 'Final Challenge: Right-Hand Wall Follower in Assembly!' },
     conceptTag: { zh: '状态机 · 条件跳转 · 机器人外设控制', en: 'State Machine · Branching · Robotics' },

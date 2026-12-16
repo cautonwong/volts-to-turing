@@ -3,8 +3,9 @@
 import React, { useMemo, useState } from 'react';
 import { CHAPTERS, LEVELS } from '@/lib/data/levels';
 import { CODEX_ENTRIES } from '@/lib/data/codex';
+import { STORY_SPEAKERS } from '@/lib/data/story';
 import { solveAnalogCircuit } from '@/lib/sim/mnaSolver';
-import { GameLevel, Lang, LevelScoreRecord } from '@/lib/sim/types';
+import { GameLevel, Lang, LevelScoreRecord, StoryScene } from '@/lib/sim/types';
 import {
   X,
   CheckCircle2,
@@ -19,6 +20,11 @@ import {
   Sparkles,
   Wrench,
   Eye,
+  MessageSquareText,
+  Trophy,
+  Compass,
+  Radio,
+  Zap,
 } from 'lucide-react';
 
 /* ===================== 1. TECH TREE / CHAPTER MAP MODAL ===================== */
@@ -29,6 +35,7 @@ interface TechTreeModalProps {
   onToggleAcademy: () => void;
   scores: Record<string, LevelScoreRecord>;
   onSelectLevel: (levelId: string) => void;
+  onPlayStory?: (sceneId: string) => void;
   onClose: () => void;
 }
 
@@ -39,9 +46,15 @@ export function TechTreeModal({
   onToggleAcademy,
   scores,
   onSelectLevel,
+  onPlayStory,
   onClose,
 }: TechTreeModalProps) {
   const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
+  const completedCount = campaignLevels.filter((l) => scores[l.id]?.completed).length;
+  const progressPct = campaignLevels.length
+    ? Math.round((completedCount / campaignLevels.length) * 100)
+    : 0;
+  const [chapterFilter, setChapterFilter] = useState<'all' | number | 'sandbox'>('all');
 
   const isUnlocked = (lvl: GameLevel): boolean => {
     if (academyMode || lvl.objective.kind === 'sandbox') return true;
@@ -50,6 +63,13 @@ export function TechTreeModal({
     const prev = campaignLevels[idx - 1];
     return Boolean(scores[prev.id]?.completed || scores[lvl.id]?.completed);
   };
+
+  const visibleChapters =
+    chapterFilter === 'all'
+      ? CHAPTERS
+      : typeof chapterFilter === 'number'
+        ? CHAPTERS.filter((ch) => ch.id === chapterFilter)
+        : [];
 
   return (
     <div
@@ -69,8 +89,8 @@ export function TechTreeModal({
             </h2>
             <p className="text-xs text-[#94a3b8] mt-0.5">
               {lang === 'zh'
-                ? '打通初中物理电学 → 高中/大学电路模电 → CMOS 半导体 → 数字逻辑 → ARC-8 汇编全链路'
-                : 'From Middle School Electricity → Analog & CMOS → Digital Logic → ARC-8 8-Bit CPU & Assembly'}
+                ? '打通初中物理电学 → 高中/大学电路模电 → CMOS 半导体 → 数字逻辑 → ARC-8 汇编与算法全链路'
+                : 'Middle School Electricity → Analog & CMOS → Digital Logic → ARC-8 CPU & Classic Algorithms'}
             </p>
           </div>
 
@@ -107,16 +127,165 @@ export function TechTreeModal({
           </div>
         </div>
 
+        {/* Overall Progress Bar + Chapter Quick Filter */}
+        <div className="px-6 py-3 bg-[#0f161d] border-b border-[#22303d] space-y-2.5">
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span className="font-semibold text-[#cbd5e1]">
+              {lang === 'zh' ? '文明重建总进度' : 'Civilization Rebuild Progress'}
+            </span>
+            <span className="font-mono tabular-nums text-[#e0a84b]" data-testid="techtree-progress">
+              {completedCount} / {campaignLevels.length}{' '}
+              {lang === 'zh' ? `关已通关 (${progressPct}%)` : `Cleared (${progressPct}%)`}
+            </span>
+          </div>
+          <div className="w-full h-1.5 bg-[#1c2833] rounded-sm overflow-hidden">
+            <div
+              className="h-full bg-[#e0a84b] transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          {/* Civilization Milestone Badges */}
+          <div
+            className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1"
+            data-testid="milestone-badges"
+          >
+            {[
+              {
+                id: 'elec_master',
+                icon: Zap,
+                label: lang === 'zh' ? '电学大师' : 'Ohm Master',
+                sub: lang === 'zh' ? '第一篇全通' : 'Ch.1 12/12',
+                unlocked: campaignLevels
+                  .filter((l) => l.chapterId === 1)
+                  .every((l) => Boolean(scores[l.id]?.completed)),
+              },
+              {
+                id: 'silicon_pioneer',
+                icon: Cpu,
+                label: lang === 'zh' ? '硅基先驱' : 'Silicon Leap',
+                sub: lang === 'zh' ? 'CMOS 与非门' : 'Stage 2-16',
+                unlocked: Boolean(scores['2-16']?.completed),
+              },
+              {
+                id: 'boolean_master',
+                icon: CheckCircle2,
+                label: lang === 'zh' ? '布尔大师' : 'Boolean Master',
+                sub: lang === 'zh' ? '第三篇全通' : 'Ch.3 12/12',
+                unlocked: campaignLevels
+                  .filter((l) => l.chapterId === 3)
+                  .every((l) => Boolean(scores[l.id]?.completed)),
+              },
+              {
+                id: 'cpu_architect',
+                icon: Compass,
+                label: lang === 'zh' ? '芯片架构师' : 'CPU Architect',
+                sub: lang === 'zh' ? '第六篇全通' : 'Ch.6 Complete',
+                unlocked: campaignLevels
+                  .filter((l) => l.chapterId === 6)
+                  .every((l) => Boolean(scores[l.id]?.completed)),
+              },
+              {
+                id: 'turing_complete',
+                icon: Trophy,
+                label: lang === 'zh' ? '图灵完备' : 'Turing Complete',
+                sub: lang === 'zh' ? '迷宫突围通关' : 'Stage 9-08',
+                unlocked: Boolean(scores['7-06']?.completed),
+              },
+            ].map((badge) => {
+              const Icon = badge.icon;
+              return (
+                <div
+                  key={badge.id}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded border text-left transition-colors ${
+                    badge.unlocked
+                      ? 'bg-[#132a1e] border-[#22c55e]/60 text-[#dcfce7]'
+                      : 'bg-[#141d25] border-[#22303d] text-[#64748b]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      badge.unlocked ? 'text-[#4ade80]' : 'text-[#475569]'
+                    }`}
+                  />
+                  <div className="min-w-0 leading-tight">
+                    <div
+                      className={`text-[11px] font-semibold truncate ${
+                        badge.unlocked ? 'text-[#f0fdf4]' : 'text-[#94a3b8]'
+                      }`}
+                    >
+                      {badge.label}
+                    </div>
+                    <div className="text-[10px] truncate opacity-80">{badge.sub}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setChapterFilter('all')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors cursor-pointer ${
+                chapterFilter === 'all'
+                  ? 'bg-[#e0a84b] border-[#e0a84b] text-[#111820]'
+                  : 'bg-[#162029] border-[#263544] text-[#cbd5e1] hover:border-[#64748b]'
+              }`}
+            >
+              {lang === 'zh' ? `全部 (${campaignLevels.length})` : `All (${campaignLevels.length})`}
+            </button>
+            {CHAPTERS.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setChapterFilter(ch.id)}
+                className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
+                  chapterFilter === ch.id
+                    ? 'bg-[#e0a84b] border-[#e0a84b] text-[#111820] font-semibold'
+                    : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
+                }`}
+              >
+                {lang === 'zh' ? `第${ch.id}篇` : `Ch ${ch.id}`}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setChapterFilter('sandbox')}
+              className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
+                chapterFilter === 'sandbox'
+                  ? 'bg-[#22c55e] border-[#22c55e] text-[#09120d] font-semibold'
+                  : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
+              }`}
+            >
+              {lang === 'zh' ? '双沙盒' : 'Sandboxes'}
+            </button>
+          </div>
+        </div>
+
         {/* Chapters & Levels */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {CHAPTERS.map((ch) => {
+          {visibleChapters.map((ch) => {
             const chLevels = campaignLevels.filter((l) => l.chapterId === ch.id);
             return (
               <section key={ch.id} className="space-y-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-[#23313f]">
-                  <h3 className="text-sm font-bold text-[#faf6ee]">
-                    {ch.title[lang]}
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#23313f]">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-sm font-bold text-[#faf6ee]">
+                      {ch.title[lang]}
+                    </h3>
+                    {ch.storySceneId && onPlayStory && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onPlayStory(ch.storySceneId!);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#e0a84b] bg-[#1a2530] hover:bg-[#243444] border border-[#2f4254] rounded cursor-pointer whitespace-nowrap"
+                      >
+                        <MessageSquareText className="w-3 h-3" />
+                        <span>{lang === 'zh' ? '章节剧情' : 'Story'}</span>
+                      </button>
+                    )}
+                  </div>
                   <div className="text-xs text-[#94a3b8]">
                     <span>{ch.schoolStage[lang]}</span>
                     <span className="mx-2" aria-hidden="true">·</span>
@@ -181,39 +350,41 @@ export function TechTreeModal({
           })}
 
           {/* Dual Sandboxes */}
-          <section className="space-y-3 pt-2">
-            <div className="flex items-baseline justify-between pb-1.5 border-b border-[#23313f]">
-              <h3 className="text-sm font-bold text-[#faf6ee]">
-                {lang === 'zh' ? '终篇：物理与数字双沙盒' : 'Freeform Dual Sandboxes'}
-              </h3>
-              <span className="text-xs text-[#94a3b8]">
-                {lang === 'zh' ? '全元件开放实验台' : 'All Parts Unlocked'}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {LEVELS.filter((l) => l.objective.kind === 'sandbox').map((sb) => (
-                <button
-                  key={sb.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectLevel(sb.id);
-                    onClose();
-                  }}
-                  className="text-left p-4 rounded-lg bg-[#162029] border border-[#2c3f50] hover:border-[#e0a84b] transition-colors cursor-pointer flex items-start gap-3"
-                >
-                  <Wrench className="w-5 h-5 text-[#e0a84b] shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-sm font-semibold text-[#faf6ee]">
-                      {sb.title[lang]}
+          {(chapterFilter === 'all' || chapterFilter === 'sandbox') && (
+            <section className="space-y-3 pt-2">
+              <div className="flex items-baseline justify-between pb-1.5 border-b border-[#23313f]">
+                <h3 className="text-sm font-bold text-[#faf6ee]">
+                  {lang === 'zh' ? '终篇：物理与数字双沙盒' : 'Freeform Dual Sandboxes'}
+                </h3>
+                <span className="text-xs text-[#94a3b8]">
+                  {lang === 'zh' ? '全元件开放实验台' : 'All Parts Unlocked'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {LEVELS.filter((l) => l.objective.kind === 'sandbox').map((sb) => (
+                  <button
+                    key={sb.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectLevel(sb.id);
+                      onClose();
+                    }}
+                    className="text-left p-4 rounded-lg bg-[#162029] border border-[#2c3f50] hover:border-[#e0a84b] transition-colors cursor-pointer flex items-start gap-3"
+                  >
+                    <Wrench className="w-5 h-5 text-[#e0a84b] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-sm font-semibold text-[#faf6ee]">
+                        {sb.title[lang]}
+                      </div>
+                      <div className="text-xs text-[#94a3b8] mt-1">
+                        {sb.subtitle[lang]}
+                      </div>
                     </div>
-                    <div className="text-xs text-[#94a3b8] mt-1">
-                      {sb.subtitle[lang]}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </section>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>
@@ -751,6 +922,242 @@ export function PauseModal({
             <Home className="w-4 h-4" />
             <span>{lang === 'zh' ? '返回主界面' : 'Title Screen'}</span>
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 7. STORY CUTSCENE DIALOGUE MODAL ===================== */
+export function StoryCutsceneModal({
+  lang,
+  scene,
+  onClose,
+}: {
+  lang: Lang;
+  scene: StoryScene;
+  onClose: () => void;
+}) {
+  const [lineIdx, setLineIdx] = useState(0);
+  const currentLine = scene.lines[Math.min(lineIdx, scene.lines.length - 1)];
+  const speaker = STORY_SPEAKERS[currentLine.speaker];
+  const isLast = lineIdx >= scene.lines.length - 1;
+
+  const SpeakerIcon =
+    currentLine.speaker === 'chief_lin'
+      ? Wrench
+      : currentLine.speaker === 'nav_xia'
+        ? Compass
+        : Radio;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={scene.title[lang]}
+      data-testid="story-cutscene-modal"
+    >
+      <div className="w-full max-w-xl bg-[#111921] border border-[#2c3f52] rounded-xl shadow-2xl overflow-hidden">
+        {/* Top chapter header */}
+        <div className="px-6 py-4 bg-[#16212b] border-b border-[#253646] flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-mono tracking-wider text-[#e0a84b]">
+              {scene.chapterBadge[lang]}
+            </div>
+            <h2 className="text-base font-bold text-[#faf6ee] mt-0.5">
+              {scene.title[lang]}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs font-medium text-[#94a3b8] hover:text-white bg-[#1c2834] border border-[#2c3c4c] rounded-md cursor-pointer whitespace-nowrap"
+          >
+            {lang === 'zh' ? '跳过剧情' : 'Skip'}
+          </button>
+        </div>
+
+        {/* Speaker & Dialogue body */}
+        <div className="p-6 space-y-5">
+          <div className="flex items-start gap-4">
+            <div
+              className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border"
+              style={{
+                backgroundColor: `${speaker.accent}1a`,
+                borderColor: `${speaker.accent}66`,
+                color: speaker.accent,
+              }}
+            >
+              <SpeakerIcon className="w-6 h-6" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span
+                  className="text-sm font-bold"
+                  style={{ color: speaker.accent }}
+                >
+                  {speaker.name[lang]}
+                </span>
+                <span className="text-[11px] text-[#94a3b8]">
+                  {speaker.role[lang]}
+                </span>
+              </div>
+              <p className="text-sm text-[#e2e8f0] leading-relaxed min-h-[4.5rem]">
+                {currentLine.text[lang]}
+              </p>
+            </div>
+          </div>
+
+          {/* Progress dots + Next/Begin button */}
+          <div className="flex items-center justify-between pt-2 border-t border-[#1e2c39]">
+            <div className="flex items-center gap-1.5">
+              {scene.lines.map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`h-1.5 rounded-full transition-all ${
+                    idx === lineIdx
+                      ? 'w-6 bg-[#e0a84b]'
+                      : idx < lineIdx
+                        ? 'w-2 bg-[#22c55e]'
+                        : 'w-2 bg-[#2c3c4c]'
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isLast) onClose();
+                else setLineIdx((i) => i + 1);
+              }}
+              data-testid="story-next-button"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <span>
+                {isLast
+                  ? lang === 'zh'
+                    ? '进入实验台'
+                    : 'Enter Workbench'
+                  : lang === 'zh'
+                    ? '继续对话'
+                    : 'Next'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===================== 8. GRAND FINALE EPILOGUE MODAL ===================== */
+export function GrandFinaleModal({
+  lang,
+  completedCount,
+  totalCount,
+  ticks,
+  onPlayEpilogueStory,
+  onOpenSandbox,
+  onOpenTechTree,
+  onClose,
+}: {
+  lang: Lang;
+  completedCount: number;
+  totalCount: number;
+  ticks: number;
+  onPlayEpilogueStory: () => void;
+  onOpenSandbox: () => void;
+  onOpenTechTree: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+      role="dialog"
+      aria-modal="true"
+      data-testid="grand-finale-modal"
+    >
+      <div className="w-full max-w-xl bg-[#0f1820] border border-[#e0a84b]/70 rounded-xl shadow-2xl overflow-hidden">
+        <div className="p-7 text-center space-y-5">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#2e2311] border border-[#e0a84b] text-[#fbbf24]">
+            <Trophy className="w-8 h-8" />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-xs font-mono tracking-widest text-[#e0a84b]">
+              {lang === 'zh'
+                ? '终极里程碑达成 · 文明火种重燃'
+                : 'FINAL MILESTONE · CIVILIZATION REKINDLED'}
+            </div>
+            <h2 className="text-2xl font-bold text-[#faf6ee]">
+              {lang === 'zh'
+                ? '方舟星际导航系统重启成功！'
+                : 'Ark Interstellar Navigation Restored!'}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 bg-[#0a1116] border border-[#1e2f3d] rounded-lg p-3.5 font-mono text-xs">
+            <div>
+              <div className="text-[#94a3b8]">
+                {lang === 'zh' ? '文明跨越' : 'Journey'}
+              </div>
+              <div className="text-[#e0a84b] font-bold mt-0.5">6V → ARC-8</div>
+            </div>
+            <div>
+              <div className="text-[#94a3b8]">
+                {lang === 'zh' ? '迷宫耗时' : 'Maze Ticks'}
+              </div>
+              <div className="text-[#22c55e] font-bold mt-0.5 tabular-nums">
+                {ticks} ticks
+              </div>
+            </div>
+            <div>
+              <div className="text-[#94a3b8]">
+                {lang === 'zh' ? '已通关进度' : 'Campaign'}
+              </div>
+              <div className="text-[#faf6ee] font-bold mt-0.5 tabular-nums">
+                {completedCount}/{totalCount}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-sm text-[#cbd5e1] leading-relaxed">
+            {lang === 'zh'
+              ? '你亲手完成了从第一盏 6V 钨丝灯泡、欧姆定律与 4 管 CMOS 与非门，到自研 ARC-8 处理器与自主迷宫寻路机器人的完整人类科技史诗！'
+              : 'You completed the entire arc of engineering history: from a 6V lamp, Ohm’s Law, and 4-MOSFET CMOS NAND to your own programmable ARC-8 computer and autonomous maze rover!'}
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onPlayEpilogueStory}
+              className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-bold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <MessageSquareText className="w-4 h-4" />
+              <span>{lang === 'zh' ? '观看终章剧情' : 'Watch Epilogue'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSandbox}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-semibold bg-[#14532d] hover:bg-[#166534] text-[#dcfce7] border border-[#22c55e]/60 rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Wrench className="w-4 h-4" />
+              <span>{lang === 'zh' ? '自由沙盒' : 'Sandboxes'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenTechTree();
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-medium bg-[#162029] hover:bg-[#1e2c38] text-[#cbd5e1] border border-[#2a3947] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <span>{lang === 'zh' ? '科技树' : 'Tech Tree'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

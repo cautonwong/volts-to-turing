@@ -1,5 +1,21 @@
 import { runArc8IoTests, runArc8MazeTest } from './arc8Cpu';
-import { verifyDigitalLatch, verifyDigitalTruthTable } from './digitalSolver';
+import {
+  verifyDigitalAccum2Bit,
+  verifyDigitalBothEdges,
+  verifyDigitalConsecOnes,
+  verifyDigitalCounter2Bit,
+  verifyDigitalDelay1Tick,
+  verifyDigitalFallingEdge,
+  verifyDigitalLatch,
+  verifyDigitalPcReset,
+  verifyDigitalPulseStretch,
+  verifyDigitalReg2Bit,
+  verifyDigitalRisingEdge,
+  verifyDigitalShift2Bit,
+  verifyDigitalSrLatch,
+  verifyDigitalToggleCounter,
+  verifyDigitalTruthTable,
+} from './digitalSolver';
 import {
   createTransientState,
   solveAnalogCircuit,
@@ -115,6 +131,145 @@ export function verifyLevel(params: {
               : 'Short removed, but the lamp loop is open.',
           cost,
           metric: powerMetric,
+        };
+      }
+
+      case 'analog_series_bulbs': {
+        const bulbs = comps.filter((c) => c.type === 'bulb');
+        const sw = comps.find((c) => c.type === 'switch');
+        const target = obj.targetCount ?? 3;
+        if (bulbs.length < target || !sw) {
+          return {
+            passed: false,
+            summaryZh: `需要 ${target} 盏串联灯泡和 1 把总开关。`,
+            summaryEn: `Requires ${target} bulbs in series and 1 switch.`,
+            cost,
+            metric: powerMetric,
+          };
+        }
+        const simClosed = solveAnalogCircuit(
+          comps.map((c) => (c.id === sw.id ? { ...c, closed: true } : c)),
+          wires
+        );
+        const simOpen = solveAnalogCircuit(
+          comps.map((c) => (c.id === sw.id ? { ...c, closed: false } : c)),
+          wires
+        );
+        const currents = bulbs.map((b) => Math.abs(simClosed.components[b.id]?.current ?? 0));
+        const allLit = bulbs.every((b) => {
+          const r = simClosed.components[b.id];
+          return r && !r.burnedOut && (r.brightness ?? 0) >= 0.35;
+        });
+        const sameCurrent =
+          currents.length >= target &&
+          currents.every((cur) => Math.abs(cur - currents[0]) < 0.025 && cur > 0.1);
+        const allOffWhenOpen = bulbs.every(
+          (b) => (simOpen.components[b.id]?.brightness ?? 0) < 0.05
+        );
+        const ok =
+          !simClosed.shortCircuit &&
+          !simClosed.anyBurnedOut &&
+          allLit &&
+          sameCurrent &&
+          allOffWhenOpen;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `串联灯串验证通过！3 盏灯电流处处相等（${currents[0]?.toFixed(2) ?? '0.00'}A），开关断开即全部熄灭。`
+            : !sameCurrent
+              ? '请确保 3 盏灯泡首尾相接构成单一串联回路（电流处处相等）。'
+              : '请闭合总开关并确保 3 盏灯泡全部点亮且无短路。',
+          summaryEn: ok
+            ? `Series string verified! All 3 bulbs share ${currents[0]?.toFixed(2) ?? '0.00'}A and switch off together.`
+            : !sameCurrent
+              ? 'Wire all 3 bulbs end-to-end in a single series loop so they share identical current.'
+              : 'Ensure all 3 bulbs light cleanly when the master switch closes.',
+          cost,
+          metric: powerMetric,
+        };
+      }
+
+      case 'analog_parallel_independent': {
+        const switches = comps.filter((c) => c.type === 'switch');
+        const bulbs = comps.filter((c) => c.type === 'bulb');
+        if (switches.length < 2 || bulbs.length < 2) {
+          return {
+            passed: false,
+            summaryZh: '需要 2 把独立开关和 2 盏并联照明灯。',
+            summaryEn: 'Requires 2 independent switches and 2 parallel bulbs.',
+            cost,
+            metric: powerMetric,
+          };
+        }
+        const runPair = (c0: boolean, c1: boolean) => {
+          const s = solveAnalogCircuit(
+            comps.map((c) => {
+              if (c.id === switches[0].id) return { ...c, closed: c0 };
+              if (c.id === switches[1].id) return { ...c, closed: c1 };
+              return c;
+            }),
+            wires
+          );
+          const litIds = bulbs
+            .filter((b) => {
+              const r = s.components[b.id];
+              return r && !r.burnedOut && (r.brightness ?? 0) >= 0.45;
+            })
+            .map((b) => b.id);
+          return { s, litIds };
+        };
+        const r00 = runPair(false, false);
+        const r10 = runPair(true, false);
+        const r01 = runPair(false, true);
+        const r11 = runPair(true, true);
+        const ok =
+          !r11.s.shortCircuit &&
+          !r11.s.anyBurnedOut &&
+          r00.litIds.length === 0 &&
+          r10.litIds.length === 1 &&
+          r01.litIds.length === 1 &&
+          r10.litIds[0] !== r01.litIds[0] &&
+          r11.litIds.length === 2;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? '并联照明网全态验证通过！两盏灯各自独立受控，互不干扰。'
+            : '并联独立控制未通过：请确保每盏灯与各自开关串联成一条支路，再将两条支路并联到电源两端。',
+          summaryEn: ok
+            ? 'Parallel lighting grid verified! Both branches switch independently without interference.'
+            : 'Wire each bulb in series with its own switch, then connect both branches in parallel across the battery.',
+          cost,
+          metric: powerMetric,
+        };
+      }
+
+      case 'analog_equiv_resistance': {
+        const amm = comps.find((c) => c.type === 'ammeter');
+        const resistors = comps.filter((c) => c.type === 'resistor');
+        const allTenOhm =
+          resistors.length >= 2 &&
+          resistors.every((r) => Math.abs((r.resistance ?? 10) - 10) < 0.5);
+        const curr = amm ? Math.abs(sim.components[amm.id]?.measuredValue ?? 0) : 0;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          allTenOhm &&
+          curr >= (obj.targetMin ?? 0.94) &&
+          curr <= (obj.targetMax ?? 1.06);
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `等效电阻拼接成功！实测总电流 ${curr.toFixed(2)}A（等效阻值 R ≈ 15Ω）。`
+            : !allTenOhm
+              ? '本关规定只能使用标准 10Ω 电阻进行串并联组合（请勿修改单颗阻值）。'
+              : `当前电流表读数 ${curr.toFixed(2)}A，目标 ${obj.targetMin}A ～ ${obj.targetMax}A（提示：10Ω 串联一对并联 10Ω = 15Ω）。`,
+          summaryEn: ok
+            ? `Equivalent resistance verified! Total current is ${curr.toFixed(2)}A (R_eq ≈ 15Ω).`
+            : !allTenOhm
+              ? 'Use standard 10Ω resistors only (do not edit individual resistor values).'
+              : `Ammeter reads ${curr.toFixed(2)}A; target is ${obj.targetMin}A–${obj.targetMax}A (hint: 10Ω + (10Ω || 10Ω) = 15Ω).`,
+          cost,
+          metric: Math.round(curr * 100),
         };
       }
 
@@ -323,6 +478,74 @@ export function verifyLevel(params: {
         };
       }
 
+      case 'analog_diode_valve': {
+        const bat = comps.find((c) => c.type === 'battery');
+        const diode = comps.find((c) => c.type === 'diode');
+        const bulb = comps.find((c) => c.type === 'bulb');
+        if (!bat || !diode || !bulb) {
+          return {
+            passed: false,
+            summaryZh: '回路中需要电池、二极管与灯泡。',
+            summaryEn: 'Circuit requires a battery, a diode, and a bulb.',
+            cost,
+            metric: powerMetric,
+          };
+        }
+        const fwd = solveAnalogCircuit(comps, wires);
+        const rev = solveAnalogCircuit(
+          comps.map((c) =>
+            c.id === bat.id ? { ...c, voltage: -(c.voltage ?? 6) } : c
+          ),
+          wires
+        );
+        const fwdOk =
+          !fwd.shortCircuit &&
+          !fwd.anyBurnedOut &&
+          Boolean(fwd.components[diode.id]?.conducting) &&
+          (fwd.components[bulb.id]?.brightness ?? 0) >= 0.45;
+        const revOk =
+          !rev.shortCircuit &&
+          !rev.components[diode.id]?.conducting &&
+          (rev.components[bulb.id]?.brightness ?? 0) < 0.05 &&
+          Math.abs(rev.components[bulb.id]?.current ?? 0) < 0.01;
+        const ok = fwdOk && revOk;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? '单向导通与防反接保护测试全通过！正向顺利点亮，反接电池时电流被完全截断。'
+            : !fwdOk
+              ? '正向导通未通过：请将二极管正极 A(+) 朝向电池正极、负极 K(-) 朝向灯泡串联接入。'
+              : '防反接保护未生效：请确认电流必须经过二极管才能流过灯泡（未被导线旁路）。',
+          summaryEn: ok
+            ? 'Unidirectional diode valve verified! Lights normally forward-biased and blocks reverse polarity completely.'
+            : !fwdOk
+              ? 'Forward bias failed: wire Diode Anode A(+) toward battery (+) and Cathode K(-) toward the lamp.'
+              : 'Reverse protection failed: ensure the diode is strictly in series with the lamp.',
+          cost,
+          metric: powerMetric,
+        };
+      }
+
+      case 'analog_relay_not': {
+        const hasRelay = comps.some((c) => c.type === 'relay');
+        const res = verifyAnalogTruthTable(comps, wires, ['A'], (inp) =>
+          inp.A === 1 ? 0 : 1
+        );
+        const ok = hasRelay && res.passed;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? '电磁机械非门验证通过！0V 时常闭触点接通输出 5V，5V 时线圈吸合断开触点输出 0V！'
+            : '机械非门未通过：请用输入 A 驱动常闭继电器线圈（C+接A，C-接GND），触点（S1/S2）串接在 +5V 与 OUT 之间，并用下拉电阻将 OUT 接地。',
+          summaryEn: ok
+            ? 'Electromagnetic NOT gate verified! 0V keeps NC contacts closed (5V out); 5V energizes coil to open contacts (0V out).'
+            : 'Relay NOT failed: drive NC relay coil with A & GND, place contacts S1/S2 between +5V and OUT, and tie OUT to GND via pull-down resistor.',
+          cost,
+          metric: Math.round(Math.max(...res.rows.map((r) => r.staticPowerMw))),
+          analogTruthRows: res.rows,
+        };
+      }
+
       case 'analog_cmos_not': {
         const res = verifyAnalogTruthTable(comps, wires, ['A'], (inp) =>
           inp.A === 1 ? 0 : 1
@@ -361,6 +584,293 @@ export function verifyLevel(params: {
         };
       }
 
+      case 'analog_power_compare': {
+        const bulbs = comps.filter((c) => c.type === 'bulb');
+        if (bulbs.length < 2) {
+          return {
+            passed: false,
+            summaryZh: '需要两盏不同阻值的灯泡进行串联功率对比。',
+            summaryEn: 'Requires two bulbs of different resistance in series.',
+            cost,
+            metric: powerMetric,
+          };
+        }
+        const sorted = [...bulbs].sort((a, b) => (a.resistance ?? 10) - (b.resistance ?? 10));
+        const lowBulb = sorted[0];
+        const highBulb = sorted[sorted.length - 1];
+        const pLow = sim.components[lowBulb.id]?.power ?? 0;
+        const pHigh = sim.components[highBulb.id]?.power ?? 0;
+        const iLow = Math.abs(sim.components[lowBulb.id]?.current ?? 0);
+        const iHigh = Math.abs(sim.components[highBulb.id]?.current ?? 0);
+        const sameSeriesCurrent = Math.abs(iLow - iHigh) < 0.03 && iLow > 0.15;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          sameSeriesCurrent &&
+          pLow > 0.3 &&
+          pHigh > pLow * 2.5;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `串联功率对比验证通过！高阻灯泡功率 ${pHigh.toFixed(2)}W 远高于低阻灯泡 ${pLow.toFixed(2)}W（P = I²R）。`
+            : !sameSeriesCurrent
+              ? '请将两盏灯泡串联在同一回路中（串联电流相等时，阻值越大的灯泡越亮）。'
+              : `当前功率：L1=${pLow.toFixed(2)}W，L2=${pHigh.toFixed(2)}W；请检查回路连接与电源极性。`,
+          summaryEn: ok
+            ? `Series power verified! High-R lamp (${pHigh.toFixed(2)}W) outshines Low-R lamp (${pLow.toFixed(2)}W) via P = I²R.`
+            : !sameSeriesCurrent
+              ? 'Wire both lamps strictly in series so identical current flows through both.'
+              : `Power L1=${pLow.toFixed(2)}W, L2=${pHigh.toFixed(2)}W; verify loop wiring.`,
+          cost,
+          metric: Math.round(pHigh * 10),
+        };
+      }
+
+      case 'analog_meter_measure': {
+        const amm = comps.find((c) => c.type === 'ammeter');
+        const vm = comps.find((c) => c.type === 'voltmeter');
+        const curr = amm ? Math.abs(sim.components[amm.id]?.measuredValue ?? 0) : 0;
+        const volt = vm ? Math.abs(sim.components[vm.id]?.measuredValue ?? 0) : 0;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          curr >= 0.45 &&
+          curr <= 0.55 &&
+          volt >= 9.0 &&
+          volt <= 10.5;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `伏安法测电阻通关！电流表 ${curr.toFixed(2)}A、电压表 ${volt.toFixed(2)}V，算得 Rx = U/I ≈ ${(volt / Math.max(curr, 0.01)).toFixed(1)}Ω。`
+            : `当前读数：A=${curr.toFixed(2)}A（目标 0.50A），V=${volt.toFixed(2)}V（目标 10.0V）。提示：电流表串联进主路，电压表并联在 Rx 两端！`,
+          summaryEn: ok
+            ? `Volt-Ammeter measurement passed! I=${curr.toFixed(2)}A, V=${volt.toFixed(2)}V → Rx ≈ ${(volt / Math.max(curr, 0.01)).toFixed(1)}Ω.`
+            : `Current reading: A=${curr.toFixed(2)}A (target 0.50A), V=${volt.toFixed(2)}V (target 10.0V). Wire ammeter in series and voltmeter across Rx!`,
+          cost,
+          metric: Math.round(curr * 100),
+        };
+      }
+
+      case 'analog_coil_energized': {
+        const rel = comps.find((c) => c.type === 'relay');
+        const energized = Boolean(rel && sim.components[rel.id]?.energized);
+        const coilI = rel ? Math.abs(sim.components[rel.id]?.current ?? 0) : 0;
+        const ok = !sim.shortCircuit && !sim.anyBurnedOut && energized;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `电磁铁强力吸合！两节电池串联升压后线圈电流达 ${coilI.toFixed(2)}A，成功吊起重物！`
+            : `当前线圈电流仅 ${coilI.toFixed(2)}A（需要 ≥ 0.30A 才能吸合）。请将两节 6V 电池首尾串联叠加为 12V 驱动线圈！`,
+          summaryEn: ok
+            ? `Electromagnet energized! Series cells boosted coil current to ${coilI.toFixed(2)}A!`
+            : `Coil current is ${coilI.toFixed(2)}A (needs ≥ 0.30A). Wire both 6V batteries in series to supply 12V!`,
+          cost,
+          metric: Math.round(coilI * 100),
+        };
+      }
+
+      case 'analog_voltmeter_target': {
+        const vm = comps.find((c) => c.type === 'voltmeter');
+        const volt = vm ? Math.abs(sim.components[vm.id]?.measuredValue ?? 0) : 0;
+        const minV = obj.targetMin ?? 7.6;
+        const maxV = obj.targetMax ?? 8.4;
+        const ok = !sim.shortCircuit && !sim.anyBurnedOut && volt >= minV && volt <= maxV;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `路端电压校准成功！实测 U_端 = ${volt.toFixed(2)}V（满足 U = E - Ir）。`
+            : `当前路端电压 ${volt.toFixed(2)}V，目标 ${minV.toFixed(1)}V ～ ${maxV.toFixed(1)}V（点击外电阻可调节阻值 R）。`,
+          summaryEn: ok
+            ? `Terminal voltage calibrated! U = ${volt.toFixed(2)}V (satisfying U = E - Ir).`
+            : `Terminal voltage is ${volt.toFixed(2)}V; target is ${minV.toFixed(1)}V–${maxV.toFixed(1)}V (click the external resistor to tune R).`,
+          cost,
+          metric: Math.round(volt * 10),
+        };
+      }
+
+      case 'analog_bridge_balance': {
+        const vm = comps.find((c) => c.type === 'voltmeter');
+        const resistors = comps.filter((c) => c.type === 'resistor');
+        const poweredArms = resistors.filter(
+          (r) => Math.abs(sim.components[r.id]?.current ?? 0) > 0.1
+        ).length;
+        const deltaV = vm ? Math.abs(sim.components[vm.id]?.measuredValue ?? 99) : 99;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          poweredArms >= 4 &&
+          deltaV < 0.25;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `惠斯通电桥精准平衡！桥臂对角压差 ΔV = ${deltaV.toFixed(2)}V（满足 R1/R2 = R3/Rx）。`
+            : poweredArms < 4
+              ? '电桥四条桥臂尚未全部通电，请检查电源与电阻连接。'
+              : `当前电桥压差 ΔV = ${deltaV.toFixed(2)}V（目标 < 0.25V）。由 R1/R2 = R3/Rx 计算并调节右下角可调电阻 Rx！`,
+          summaryEn: ok
+            ? `Wheatstone bridge balanced! Diagonal ΔV = ${deltaV.toFixed(2)}V (R1/R2 = R3/Rx).`
+            : poweredArms < 4
+              ? 'All 4 bridge resistor arms must be powered.'
+              : `Bridge imbalance ΔV = ${deltaV.toFixed(2)}V (target < 0.25V). Tune bottom-right Rx using R1/R2 = R3/Rx!`,
+          cost,
+          metric: Math.round(deltaV * 100),
+        };
+      }
+
+      case 'analog_diode_or': {
+        const diodeCount = comps.filter((c) => c.type === 'diode').length;
+        const res = verifyAnalogTruthTable(comps, wires, ['A', 'B'], (inp) =>
+          inp.A === 1 || inp.B === 1 ? 1 : 0
+        );
+        const ok = diodeCount >= 2 && res.passed;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? '二极管逻辑或门（DL-OR）四态验证全绿！任意一路输入 5V 即可经二极管导通拉高 OUT。'
+            : '二极管或门未通过：请将 A、B 分别经两颗二极管正向（A→K）汇合到 OUT，再经下拉电阻接地。',
+          summaryEn: ok
+            ? 'Diode Logic OR gate passed all 4 states! Either 5V input forward-biases its diode to pull OUT high.'
+            : 'Diode OR failed: connect A and B through forward diodes to OUT, with a pull-down resistor from OUT to GND.',
+          cost,
+          metric: Math.round(Math.max(...res.rows.map((r) => r.staticPowerMw))),
+          analogTruthRows: res.rows,
+        };
+      }
+
+      case 'analog_kcl_branch': {
+        const ammeters = comps.filter((c) => c.type === 'ammeter');
+        const readings = ammeters
+          .map((a) => Math.abs(sim.components[a.id]?.measuredValue ?? 0))
+          .sort((a, b) => b - a);
+        const iTotal = readings[0] ?? 0;
+        const i1 = readings[1] ?? 0;
+        const i2 = readings[2] ?? 0;
+        const ok =
+          !sim.shortCircuit &&
+          !sim.anyBurnedOut &&
+          readings.length >= 3 &&
+          iTotal >= 1.38 &&
+          iTotal <= 1.62 &&
+          i1 >= 0.88 &&
+          i1 <= 1.12 &&
+          i2 >= 0.42 &&
+          i2 <= 0.58 &&
+          Math.abs(iTotal - (i1 + i2)) < 0.06;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `基尔霍夫电流定律（KCL）实证通过！I总(${iTotal.toFixed(2)}A) = I₁(${i1.toFixed(2)}A) + I₂(${i2.toFixed(2)}A)。`
+            : `当前三表读数：${readings.map((v) => v.toFixed(2) + 'A').join(' / ')}。请补全并联双支路，使 I总 ≈ 1.50A = 1.00A + 0.50A！`,
+          summaryEn: ok
+            ? `Kirchhoff’s Current Law verified! I_total (${iTotal.toFixed(2)}A) = I₁ (${i1.toFixed(2)}A) + I₂ (${i2.toFixed(2)}A).`
+            : `Readings: ${readings.map((v) => v.toFixed(2) + 'A').join(' / ')}. Complete both parallel branches so I_total ≈ 1.50A = 1.00A + 0.50A!`,
+          cost,
+          metric: Math.round(iTotal * 100),
+        };
+      }
+
+      case 'analog_max_power': {
+        const loadR = comps.find((c) => c.type === 'resistor' && !c.locked);
+        const pLoad = loadR ? (sim.components[loadR.id]?.power ?? 0) : 0;
+        const targetMin = obj.targetMin ?? 5.85;
+        const ok = !sim.shortCircuit && !sim.anyBurnedOut && pLoad >= targetMin;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `最大输出功率定理验证成功！当外阻 R = 内阻 r = 6Ω 时，负载功率达到峰值 ${pLoad.toFixed(2)}W！`
+            : `当前负载功率仅 ${pLoad.toFixed(2)}W（目标 ≥ ${targetMin.toFixed(2)}W）。根据最大功率传输定理，请调节外电阻 R 使 R = r！`,
+          summaryEn: ok
+            ? `Maximum Power Transfer verified! Load power peaks at ${pLoad.toFixed(2)}W when R_load = r_internal (6Ω)!`
+            : `Load power is ${pLoad.toFixed(2)}W (target ≥ ${targetMin.toFixed(2)}W). Tune R_load to match internal resistance r!`,
+          cost,
+          metric: Math.round(pLoad * 10),
+        };
+      }
+
+      case 'analog_diode_and': {
+        const diodeCount = comps.filter((c) => c.type === 'diode').length;
+        const res = verifyAnalogTruthTable(comps, wires, ['A', 'B'], (inp) =>
+          inp.A === 1 && inp.B === 1 ? 1 : 0
+        );
+        const ok = diodeCount >= 2 && res.passed;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? '二极管逻辑与门（DL-AND）四态验证全绿！只有 A 和 B 同时为 5V 时上拉电阻才能将 OUT 拉高。'
+            : '二极管与门未通过：请将 +5V 经上拉电阻接 OUT，再让 OUT 经两颗反向二极管（A→K 朝向输入 A、B）连到 A 与 B。',
+          summaryEn: ok
+            ? 'Diode Logic AND gate passed all 4 states! OUT stays high only when both A and B are 5V.'
+            : 'Diode AND failed: tie +5V through pull-up resistor to OUT, then wire diodes from OUT (Anode) toward A and B (Cathodes).',
+          cost,
+          metric: Math.round(Math.max(...res.rows.map((r) => r.staticPowerMw))),
+          analogTruthRows: res.rows,
+        };
+      }
+
+      case 'analog_kvl_loop': {
+        const vm = comps.find((c) => c.type === 'voltmeter');
+        const resistors = comps.filter((c) => c.type === 'resistor');
+        const currents = resistors.map((r) => Math.abs(sim.components[r.id]?.current ?? 0));
+        const allSeries =
+          currents.length >= 3 &&
+          currents.every((cur) => cur > 0.05 && Math.abs(cur - currents[0]) < 0.02);
+        const volt = vm ? Math.abs(sim.components[vm.id]?.measuredValue ?? 0) : 0;
+        const minV = obj.targetMin ?? 3.8;
+        const maxV = obj.targetMax ?? 4.2;
+        const ok = !sim.shortCircuit && !sim.anyBurnedOut && allSeries && volt >= minV && volt <= maxV;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `基尔霍夫电压定律（KVL）实证通过！三电阻串联分压总和等于电源电压，R2 两端分压 ${volt.toFixed(2)}V。`
+            : !allSeries
+              ? '请确保 3 颗电阻串联在同一闭合回路中（串联电流处处相等）。'
+              : `当前电压表读数 ${volt.toFixed(2)}V（目标 ${minV.toFixed(1)}V ～ ${maxV.toFixed(1)}V）。请将电压表并联在中间电阻 R2 两端！`,
+          summaryEn: ok
+            ? `Kirchhoff’s Voltage Law verified! Series drops sum to E, with V(R2) = ${volt.toFixed(2)}V.`
+            : !allSeries
+              ? 'Ensure all 3 resistors are wired in a single closed series loop.'
+              : `Voltmeter reads ${volt.toFixed(2)}V (target ${minV.toFixed(1)}V–${maxV.toFixed(1)}V). Connect voltmeter across middle resistor R2!`,
+          cost,
+          metric: Math.round(volt * 10),
+        };
+      }
+
+      case 'analog_rc_discharge': {
+        const outP = comps.find((c) => c.type === 'probe_out');
+        const sw = comps.find((c) => c.type === 'switch');
+        const caps = comps.filter((c) => c.type === 'capacitor');
+        const testTransient = createTransientState();
+        for (const c of caps) {
+          testTransient.capacitorVoltages[c.id] = 5.0;
+        }
+        const closedComps = comps.map((c) =>
+          sw && c.id === sw.id ? { ...c, closed: true } : c
+        );
+        let vEarly = 0;
+        let vLate = 5;
+        let hasShort = false;
+        for (let i = 0; i < 28; i++) {
+          const stepSim = solveAnalogCircuit(closedComps, wires, testTransient, 0.05);
+          if (stepSim.shortCircuit) hasShort = true;
+          const v = outP ? (stepSim.components[outP.id]?.measuredValue ?? 0) : 0;
+          if (i === 0) vEarly = v;
+          if (i === 27) vLate = v;
+        }
+        const isDecay = vEarly >= 3.5 && vLate <= (obj.targetMax ?? 1.5) && vEarly > vLate + 2.0;
+        const ok = !hasShort && caps.length >= 1 && isDecay;
+        return {
+          passed: ok,
+          summaryZh: ok
+            ? `RC 指数放电曲线验证成功！电容电压从 ${vEarly.toFixed(2)}V 平滑衰减至 ${vLate.toFixed(2)}V。`
+            : 'RC 放电回路未达标：请将电容上端经开关与泄放电阻 R 接至 GND，并把 OUT 探针接在电容上端。',
+          summaryEn: ok
+            ? `RC exponential discharge verified! Voltage decayed smoothly from ${vEarly.toFixed(2)}V to ${vLate.toFixed(2)}V.`
+            : 'Check RC discharge loop: wire capacitor top → switch → bleed resistor → GND, with OUT at capacitor top.',
+          cost,
+          metric: Math.round((vEarly - vLate) * 10),
+        };
+      }
+
       default:
         return {
           passed: false,
@@ -391,6 +901,266 @@ export function verifyLevel(params: {
           : res.passed
             ? `1-Bit Memory Latch verified! (Cost ${res.gateCost} · Delay ${res.maxDelay})`
             : 'Sequential test failed: SAVE=1 must latch VAL, and SAVE=0 must hold previous Q.',
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_toggle_counter') {
+      const res = verifyDigitalToggleCounter(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！必须在 NOT 与反馈回路之间串联 DELAY 延迟线。'
+          : res.passed
+            ? `翻转分频器验证通过！输出节拍序列 [${res.outputs.join('→')}] 完美交替翻转！`
+            : `输出序列 [${res.outputs.join('→')}] 未交替翻转：请将 DELAY 输出接至 NOT 门再反馈回 DELAY 输入。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected! Insert a DELAY line in the feedback loop.'
+          : res.passed
+            ? `Toggle counter verified! Output alternates cleanly [${res.outputs.join('→')}].`
+            : `Output [${res.outputs.join('→')}] did not alternate: wire DELAY.Q → NOT → DELAY.D and tap OUT.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_rising_edge') {
+      const res = verifyDigitalRisingEdge(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！请检查 DELAY 连接。'
+          : res.passed
+            ? `上升沿脉冲检测器验证通过！仅在 0→1 跳变瞬间输出单拍脉冲 [${res.outputs.join(',')}]。`
+            : `脉冲序列不匹配 [${res.outputs.join(',')}]：需要 OUT = IN AND NOT(DELAY(IN))。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay combinational cycle detected!'
+          : res.passed
+            ? `Rising-Edge Detector verified! Single-tick pulses [${res.outputs.join(',')}].`
+            : `Pulse sequence [${res.outputs.join(',')}] mismatch: build OUT = IN AND NOT(DELAY(IN)).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_shift_2bit') {
+      const res = verifyDigitalShift2Bit(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `2 位串行移位寄存器验证通过！数据随节拍精准流经 Q1 → Q2（成本 ${res.gateCost}）。`
+            : '移位时序未通过：请将 IN → DELAY1(→Q1) → DELAY2(→Q2) 级联。',
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `2-Bit Shift Register verified! Bits shift cleanly from Q1 → Q2 (Cost ${res.gateCost}).`
+            : 'Shift sequence failed: cascade IN → DELAY1(→Q1) → DELAY2(→Q2).',
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_reg_2bit') {
+      const res = verifyDigitalReg2Bit(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！反馈必须经过 DELAY。'
+          : res.passed
+            ? `ARC-8 2 位寄存器写使能单元验证通过！LOAD=1 并行锁存 (D1,D0)，LOAD=0 稳定保持（成本 ${res.gateCost}）。`
+            : '2 位寄存器测试未通过：请用 2 组 (MUX + DELAY) 共用 LOAD 控制线，分别锁存 D1→Q1 与 D0→Q0。',
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected! Feedback must pass through DELAY.'
+          : res.passed
+            ? `ARC-8 2-Bit Loadable Register verified! (Cost ${res.gateCost}).`
+            : '2-Bit Register failed: wire two parallel (MUX + DELAY) latches sharing LOAD for D1→Q1 and D0→Q0.',
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_falling_edge') {
+      const res = verifyDigitalFallingEdge(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `下降沿脉冲检测器验证通过！仅在 1→0 下降瞬间触发单拍脉冲 [${res.outputs.join(',')}]。`
+            : `脉冲序列不匹配 [${res.outputs.join(',')}]：需要 OUT = NOT(IN) AND DELAY(IN)。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay combinational cycle detected!'
+          : res.passed
+            ? `Falling-Edge Detector verified! Single-tick pulses [${res.outputs.join(',')}].`
+            : `Pulse sequence [${res.outputs.join(',')}] mismatch: build OUT = NOT(IN) AND DELAY(IN).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_both_edges') {
+      const res = verifyDigitalBothEdges(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `双边沿变化检测器验证通过！无论是 0→1 还是 1→0 跳变都能瞬间捕获 [${res.outputs.join(',')}]。`
+            : `脉冲序列不匹配 [${res.outputs.join(',')}]：提示 OUT = IN XOR DELAY(IN)！`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay combinational cycle detected!'
+          : res.passed
+            ? `Dual-Edge Detector verified! Captures both 0→1 and 1→0 transitions [${res.outputs.join(',')}].`
+            : `Pulse sequence [${res.outputs.join(',')}] mismatch: build OUT = IN XOR DELAY(IN)!`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_counter_2bit') {
+      const res = verifyDigitalCounter2Bit(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！请确保每条反馈通路都经过 DELAY。'
+          : res.passed
+            ? `2 位二进制递增计数器验证通过！计数序列 [${res.sequence.join('→')}] 精准循环！`
+            : `当前计数序列 [${res.sequence.join('→')}]，目标为 [0→1→2→3→0]。提示：C0 每拍翻转，C1 仅在 C0=1 时翻转（C1_next = C1 XOR C0）！`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected! Break feedback loops with DELAY.'
+          : res.passed
+            ? `2-Bit Binary Counter verified! Cycles cleanly [${res.sequence.join('→')}]!`
+            : `Got sequence [${res.sequence.join('→')}], expected [0→1→2→3→0]. Hint: C0_next = NOT(C0), C1_next = C1 XOR C0.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_delay_1tick') {
+      const res = verifyDigitalDelay1Tick(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `1-Tick 信号流水线验证通过！输出精准延迟 1 拍 [${res.outputs.join(',')}]。`
+            : `输出序列 [${res.outputs.join(',')}] 未延迟 1 拍：请将 IN 经过 DELAY 元件连到 OUT。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `1-Tick Signal Pipeline verified! Output delayed cleanly [${res.outputs.join(',')}].`
+            : `Output [${res.outputs.join(',')}] mismatch: wire IN through a DELAY component to OUT.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_pulse_stretch') {
+      const res = verifyDigitalPulseStretch(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `脉冲展宽器验证通过！单拍尖峰被稳定展宽为 2 拍高电平 [${res.outputs.join(',')}]。`
+            : `输出序列 [${res.outputs.join(',')}] 不匹配：请搭建 OUT = IN OR DELAY(IN)。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `2-Tick Pulse Stretcher verified! Spikes cleanly extended [${res.outputs.join(',')}].`
+            : `Output [${res.outputs.join(',')}] mismatch: build OUT = IN OR DELAY(IN).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_consec_ones') {
+      const res = verifyDigitalConsecOnes(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `毛刺滤波器验证通过！仅当连续两拍均为 1 时才输出 1 [${res.outputs.join(',')}]。`
+            : `输出序列 [${res.outputs.join(',')}] 不匹配：请搭建 OUT = IN AND DELAY(IN)。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `Glitch filter verified! Fires only on consecutive 1s [${res.outputs.join(',')}].`
+            : `Output [${res.outputs.join(',')}] mismatch: build OUT = IN AND DELAY(IN).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_sr_latch') {
+      const res = verifyDigitalSrLatch(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！反馈必须经过 DELAY。'
+          : res.passed
+            ? `置位/复位 SR 锁存器验证通过！SET 置 1、无信号保持、RST 优先清零 [${res.outputs.join(',')}]。`
+            : `状态序列 [${res.outputs.join(',')}] 不匹配：请实现 Q_next = NOT(RST) AND (SET OR Q)。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected! Feedback must pass through DELAY.'
+          : res.passed
+            ? `SR Latch verified! SET latches 1, idle holds, RST resets [${res.outputs.join(',')}].`
+            : `Sequence [${res.outputs.join(',')}] mismatch: wire Q_next = NOT(RST) AND (SET OR Q).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_pc_reset') {
+      const res = verifyDigitalPcReset(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `可复位 2 位程序计数器（PC）验证通过！计数与同步复位序列 [${res.sequence.join('→')}] 完美达标！`
+            : `PC 序列 [${res.sequence.join('→')}] 不匹配（目标 [1→2→3→0→1→2]）：请用 NOT(RST) 门控两位计数器的下一拍输入。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `Resettable 2-Bit Program Counter verified! Sequence [${res.sequence.join('→')}]!`
+            : `Got [${res.sequence.join('→')}], expected [1→2→3→0→1→2]. Gate next-state bits with NOT(RST).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_accum_2bit') {
+      const res = verifyDigitalAccum2Bit(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `2 位可控累加器验证通过！累加与保持序列 [${res.sequence.join('→')}] 完美运转（成本 ${res.gateCost}）！`
+            : `累加器输出 [${res.sequence.join('→')}] 不匹配（目标 [1→1→3→0→2→2]）：将 Q + A（模 4）经 EN 控制的 MUX 写回 2 位 DELAY！`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `2-Bit Controlled Accumulator verified! Sequence [${res.sequence.join('→')}] (Cost ${res.gateCost})!`
+            : `Got [${res.sequence.join('→')}], expected [1→1→3→0→2→2]. Feed (Q+A) mod 4 through EN-gated MUXes into DELAYs.`,
         cost: res.gateCost,
         metric: res.maxDelay,
         hasCycle: res.hasCycle,

@@ -397,7 +397,7 @@ export function stepArc8(
 export function runArc8IoTests(
   source: string,
   tests: Array<{ inputs: number[]; expectedOutputs: number[] }>,
-  maxTicks = 250
+  maxTicks = 600
 ): {
   passed: boolean;
   errors: Array<{ line: number; message: string }>;

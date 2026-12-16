@@ -112,16 +112,170 @@ test('ARC-8 CPU: Assembler & Maze Right-Hand Rule reaches exit autonomously', ()
   assert.equal(run.finalState.maze?.reachedExit, true);
 });
 
-test('ARC-8 CPU: Bitmasking I/O test stream', () => {
-  const maskLvl = LEVELS.find((l) => l.id === '7-03')!;
-  const res = runArc8IoTests(maskLvl.solutionAssembly!, maskLvl.objective.ioTests!);
-  assert.equal(res.passed, true);
-  assert.equal(res.errors.length, 0);
+test('ARC-8 CPU: Bitmasking, Software Multiply, and Fibonacci streams', () => {
+  for (const id of ['7-02', '7-03', '7-04', '7-05']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Level ${id} must exist`);
+    const res = runArc8IoTests(lvl.solutionAssembly!, lvl.objective.ioTests!);
+    assert.equal(res.passed, true, `Level ${id} solution must pass I/O tests`);
+    assert.equal(res.errors.length, 0);
+  }
 });
 
-test('All Campaign Levels: Initial state fails (real puzzle) and Reference Solution passes', () => {
+test('MNA Engine A: Diode reverse-polarity protection & Relay NC mechanical NOT gate', () => {
+  const diodeLvl = LEVELS.find((l) => l.id === '2-10')!;
+  const diodePass = verifyLevel({
+    level: diodeLvl,
+    analogComponents: diodeLvl.solutionAnalog!.components,
+    analogWires: diodeLvl.solutionAnalog!.wires,
+  });
+  assert.equal(diodePass.passed, true);
+
+  const relayNotLvl = LEVELS.find((l) => l.id === '2-14')!;
+  const relayPass = verifyLevel({
+    level: relayNotLvl,
+    analogComponents: relayNotLvl.solutionAnalog!.components,
+    analogWires: relayNotLvl.solutionAnalog!.wires,
+  });
+  assert.equal(relayPass.passed, true);
+  assert.equal(relayPass.analogTruthRows?.length, 2);
+});
+
+test('Chapter Story Cutscenes: Every chapter storySceneId and grand_finale resolves cleanly', async () => {
+  const { CHAPTERS } = await import('../data/levels');
+  const { getStoryScene } = await import('../data/story');
+
+  for (const ch of CHAPTERS) {
+    assert.ok(ch.storySceneId, `Chapter ${ch.id} should have storySceneId`);
+    const scene = getStoryScene(ch.storySceneId);
+    assert.ok(scene && scene.lines.length >= 1, `Story ${ch.storySceneId} must have dialogue lines`);
+  }
+  const finale = getStoryScene('grand_finale');
+  assert.ok(finale && finale.lines.length >= 2, 'Grand finale epilogue must exist');
+});
+
+test('Wave 2 Analog & Sequential Milestones: Wheatstone Bridge, Diode OR, Rising-Edge, 2-Bit Register', () => {
+  const bridge = LEVELS.find((l) => l.id === '2-05')!;
+  const bridgePass = verifyLevel({
+    level: bridge,
+    analogComponents: bridge.solutionAnalog!.components,
+    analogWires: bridge.solutionAnalog!.wires,
+  });
+  assert.equal(bridgePass.passed, true, `2-05 Wheatstone Bridge should balance cleanly: ${bridgePass.summaryEn}`);
+
+  const diodeOr = LEVELS.find((l) => l.id === '2-11')!;
+  const diodeOrPass = verifyLevel({
+    level: diodeOr,
+    analogComponents: diodeOr.solutionAnalog!.components,
+    analogWires: diodeOr.solutionAnalog!.wires,
+  });
+  assert.equal(diodeOrPass.passed, true, `2-11 Diode OR must pass 4 states: ${diodeOrPass.summaryEn}`);
+  assert.equal(diodeOrPass.analogTruthRows?.length, 4);
+
+  const edge = LEVELS.find((l) => l.id === '5-04')!;
+  const edgePass = verifyLevel({
+    level: edge,
+    digitalComponents: edge.solutionDigital!.components,
+    digitalWires: edge.solutionDigital!.wires,
+  });
+  assert.equal(edgePass.passed, true, `5-04 Rising Edge must pass: ${edgePass.summaryEn}`);
+
+  const reg2 = LEVELS.find((l) => l.id === '6-03')!;
+  const reg2Pass = verifyLevel({
+    level: reg2,
+    digitalComponents: reg2.solutionDigital!.components,
+    digitalWires: reg2.solutionDigital!.wires,
+  });
+  assert.equal(reg2Pass.passed, true, `6-03 2-Bit Register must pass: ${reg2Pass.summaryEn}`);
+});
+
+test('Chapter 8 Advanced ARC-8 Algorithms: Popcount, Division, Euclidean GCD, XOR Cipher', () => {
+  for (const id of ['8-01', '8-02', '8-03', '8-04']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Level ${id} must exist`);
+    const res = runArc8IoTests(lvl.solutionAssembly!, lvl.objective.ioTests!);
+    assert.equal(res.passed, true, `Level ${id} solution must pass I/O tests`);
+    assert.equal(res.errors.length, 0);
+  }
+});
+
+test('Wave 3 Milestones: KCL, Max Power, Diode AND, 2-Bit Counter, 4-to-1 MUX & Chapter 9 Algorithms', () => {
+  for (const id of ['2-04', '2-06', '2-08', '2-12']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Analog level ${id} must exist`);
+    const res = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.solutionAnalog!.components,
+      analogWires: lvl.solutionAnalog!.wires,
+    });
+    assert.equal(res.passed, true, `Level ${id} solution must pass: ${res.summaryEn}`);
+    if (id === '2-12') {
+      assert.equal(res.analogTruthRows?.length, 4, '2-12 Diode AND should expose 4 truth rows');
+    }
+  }
+
+  for (const id of ['5-05', '5-06', '5-11', '6-05', '6-06']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Digital level ${id} must exist`);
+    const res = verifyLevel({
+      level: lvl,
+      digitalComponents: lvl.solutionDigital!.components,
+      digitalWires: lvl.solutionDigital!.wires,
+    });
+    assert.equal(res.passed, true, `Level ${id} solution must pass: ${res.summaryEn}`);
+  }
+
+  for (const id of ['9-01', '9-02', '9-03', '9-04', '9-05']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Chapter 9 level ${id} must exist`);
+    const res = runArc8IoTests(lvl.solutionAssembly!, lvl.objective.ioTests!);
+    assert.equal(res.passed, true, `Level ${id} solution must pass I/O tests`);
+    assert.equal(res.errors.length, 0);
+  }
+});
+
+test('Wave 4 Milestones: KVL, RC Discharge, 2-Bit Subtractor, SR Latch, Resettable PC, 2-Bit Accumulator, Log2 & Sqrt', () => {
+  for (const id of ['2-03', '2-09']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Analog level ${id} must exist`);
+    const res = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.solutionAnalog!.components,
+      analogWires: lvl.solutionAnalog!.wires,
+    });
+    assert.equal(res.passed, true, `Level ${id} solution must pass: ${res.summaryEn}`);
+  }
+
+  for (const id of ['4-14', '4-15', '5-01', '5-02', '5-03', '5-07', '6-09', '6-10']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Digital level ${id} must exist`);
+    const res = verifyLevel({
+      level: lvl,
+      digitalComponents: lvl.solutionDigital!.components,
+      digitalWires: lvl.solutionDigital!.wires,
+    });
+    assert.equal(res.passed, true, `Level ${id} solution must pass: ${res.summaryEn}`);
+  }
+
+  for (const id of ['7-07', '7-08', '7-09', '7-10', '8-06', '8-07', '8-08', '9-07', '9-08']) {
+    const lvl = LEVELS.find((l) => l.id === id)!;
+    assert.ok(lvl, `Assembly level ${id} must exist`);
+    const res = runArc8IoTests(lvl.solutionAssembly!, lvl.objective.ioTests!);
+    assert.equal(res.passed, true, `Level ${id} solution must pass I/O tests`);
+    assert.equal(res.errors.length, 0);
+  }
+});
+
+test('All 100 Campaign Levels: Initial state fails (real puzzle) and Reference Solution passes', () => {
   const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
-  assert.ok(campaignLevels.length >= 13, 'Should have at least 13 playable campaign levels');
+  assert.equal(campaignLevels.length, 100, 'Should have 100 playable campaign levels');
+
+  // Verify Chapters 1–5 are all 100% complete
+  assert.equal(campaignLevels.filter((l) => l.chapterId === 1).length, 12, 'Ch 1 = 12/12');
+  assert.equal(campaignLevels.filter((l) => l.chapterId === 2).length, 16, 'Ch 2 = 16/16');
+  assert.equal(campaignLevels.filter((l) => l.chapterId === 3).length, 12, 'Ch 3 = 12/12');
+  assert.equal(campaignLevels.filter((l) => l.chapterId === 4).length, 15, 'Ch 4 = 15/15');
+  assert.equal(campaignLevels.filter((l) => l.chapterId === 5).length, 11, 'Ch 5 = 11/11');
 
   for (const lvl of campaignLevels) {
     const initialOutcome = verifyLevel({
