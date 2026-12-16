@@ -5,7 +5,11 @@ import {
   solveAnalogCircuit,
   verifyAnalogTruthTable,
 } from './mnaSolver';
-import { evaluateDigitalCircuit } from './digitalSolver';
+import {
+  compileCustomIc,
+  evaluateDigitalCircuit,
+  verifyDigitalTruthTable,
+} from './digitalSolver';
 import { assembleArc8, runArc8IoTests, runArc8MazeTest } from './arc8Cpu';
 import {
   ALL_1000_CAMPAIGN_LEVELS,
@@ -469,6 +473,109 @@ test('Electric City 1,000-Stage Matrix: 14 Districts × 15 Concepts × 4 Tiers =
       solOut.passed,
       true,
       `Parametric stage ${lvl.id} (${lvl.title.en}) solution MUST pass! Got: ${solOut.summaryEn}`
+    );
+  }
+});
+
+test('Custom IC Compiler & Evaluator: Package XOR circuit into a single Custom DIP Chip and verify reuse', () => {
+  const xorLvl = getLevelById('3-09');
+  assert.ok(xorLvl.solutionDigital, '3-09 XOR must have solutionDigital');
+
+  const compiled = compileCustomIc({
+    name: 'MY_XOR',
+    color: '#38bdf8',
+    components: xorLvl.solutionDigital.components,
+    wires: xorLvl.solutionDigital.wires,
+  });
+  assert.equal(compiled.ok, true, 'XOR circuit must compile cleanly into a Custom IC');
+  if (!compiled.ok) return;
+
+  assert.equal(compiled.ic.name, 'MY_XOR');
+  assert.deepEqual(compiled.ic.inputLabels, ['A', 'B']);
+  assert.deepEqual(compiled.ic.outputLabels, ['OUT']);
+  assert.deepEqual(compiled.ic.truthTable['00'], [0]);
+  assert.deepEqual(compiled.ic.truthTable['01'], [1]);
+  assert.deepEqual(compiled.ic.truthTable['10'], [1]);
+  assert.deepEqual(compiled.ic.truthTable['11'], [0]);
+  assert.ok(compiled.ic.gateCost >= 3, 'Gate cost should reflect underlying logic gates');
+
+  // Now instantiate the packaged Custom IC as a single chip inside a brand-new circuit
+  const customIcMap = { [compiled.ic.id]: compiled.ic };
+  const reusedCheck = verifyDigitalTruthTable(
+    [
+      { id: 'inA', type: 'in_bit', x: 2, y: 4, label: 'A', value: 0 },
+      { id: 'inB', type: 'in_bit', x: 2, y: 8, label: 'B', value: 0 },
+      { id: 'chip1', type: 'custom_ic', customIcId: compiled.ic.id, x: 8, y: 6, label: 'MY_XOR' },
+      { id: 'outY', type: 'out_bit', x: 14, y: 6, label: 'Y' },
+    ],
+    [
+      { id: 'w1', fromComp: 'inA', fromPin: 0, toComp: 'chip1', toPin: 0 },
+      { id: 'w2', fromComp: 'inB', fromPin: 0, toComp: 'chip1', toPin: 1 },
+      { id: 'w3', fromComp: 'chip1', fromPin: 2, toComp: 'outY', toPin: 0 },
+    ],
+    [
+      { inputs: { A: 0, B: 0 }, expected: { Y: 0 } },
+      { inputs: { A: 0, B: 1 }, expected: { Y: 1 } },
+      { inputs: { A: 1, B: 0 }, expected: { Y: 1 } },
+      { inputs: { A: 1, B: 1 }, expected: { Y: 0 } },
+    ],
+    customIcMap
+  );
+  assert.equal(reusedCheck.passed, true, 'Reused Custom IC chip must pass 4/4 XOR truth table');
+  assert.equal(reusedCheck.rows.length, 4);
+});
+
+test('Electric City 4-Mode Differentiation: Direct Explore, Fault Diagnosis, Blind Probe & Dual Constraint', () => {
+  const modeCounts: Record<string, number> = {
+    direct_explore: 0,
+    fault_diagnosis: 0,
+    blind_probe: 0,
+    dual_constraint: 0,
+  };
+  for (const lvl of ELECTRIC_KINGDOM_LEVELS) {
+    const mode = lvl.parametricSpec?.playMode;
+    assert.ok(mode && mode in modeCounts, `${lvl.id} must have a valid playMode`);
+    modeCounts[mode]++;
+  }
+  assert.ok(modeCounts.direct_explore >= 200, `Expected >=200 direct_explore, got ${modeCounts.direct_explore}`);
+  assert.ok(modeCounts.fault_diagnosis >= 150, `Expected >=150 fault_diagnosis, got ${modeCounts.fault_diagnosis}`);
+  assert.ok(modeCounts.blind_probe >= 100, `Expected >=100 blind_probe, got ${modeCounts.blind_probe}`);
+  assert.ok(modeCounts.dual_constraint >= 200, `Expected >=200 dual_constraint, got ${modeCounts.dual_constraint}`);
+
+  // Pick a fault_diagnosis stage and confirm exact solution parameters STILL FAIL until faultCleared is true
+  const faultLvl = ELECTRIC_KINGDOM_LEVELS.find(
+    (l) => l.parametricSpec?.playMode === 'fault_diagnosis'
+  )!;
+  assert.ok(faultLvl, 'Must find a fault_diagnosis stage');
+  assert.equal(faultLvl.initialParametric?.faultCleared, false);
+  assert.equal(faultLvl.solutionParametric?.faultCleared, true);
+
+  const blockedByFault = verifyLevel({
+    level: faultLvl,
+    parametricState: { ...faultLvl.solutionParametric!, faultCleared: false },
+  });
+  assert.equal(
+    blockedByFault.passed,
+    false,
+    'Fault Diagnosis stage MUST remain blocked even with exact parameters until hardware fault is repaired'
+  );
+
+  const repairedPass = verifyLevel({
+    level: faultLvl,
+    parametricState: { ...faultLvl.solutionParametric!, faultCleared: true },
+  });
+  assert.equal(repairedPass.passed, true, 'Fault Diagnosis stage MUST pass once fault is cleared');
+
+  // Verify every blind_probe stage specifies a blindControlKey
+  const blindStages = ELECTRIC_KINGDOM_LEVELS.filter(
+    (l) => l.parametricSpec?.playMode === 'blind_probe'
+  );
+  for (const b of blindStages) {
+    assert.ok(
+      b.parametricSpec?.blindControlKey === 'a' ||
+        b.parametricSpec?.blindControlKey === 'b' ||
+        b.parametricSpec?.blindControlKey === 'c',
+      `${b.id} blind_probe stage must define blindControlKey`
     );
   }
 });

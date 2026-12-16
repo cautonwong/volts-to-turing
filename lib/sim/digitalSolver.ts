@@ -1,5 +1,6 @@
 import {
   CircuitWire,
+  CustomIcDef,
   DigitalComponent,
   DigitalGateType,
   DigitalSimResult,
@@ -109,7 +110,55 @@ export function getDigitalGateSpec(type: DigitalGateType): DigitalGateSpec {
         delay: 5,
         cost: 7,
       };
+    case 'custom_ic':
+      return {
+        inputs: [
+          { id: 0, label: 'I0', dx: -2, dy: -1 },
+          { id: 1, label: 'I1', dx: -2, dy: 1 },
+        ],
+        outputs: [{ id: 2, label: 'O0', dx: 2, dy: 0 }],
+        delay: 2,
+        cost: 4,
+      };
   }
+}
+
+export function getDigitalComponentSpec(
+  comp: DigitalComponent,
+  customIcMap?: Record<string, CustomIcDef>
+): DigitalGateSpec {
+  if (comp.type === 'custom_ic' && comp.customIcId && customIcMap?.[comp.customIcId]) {
+    const ic = customIcMap[comp.customIcId];
+    const inCount = Math.max(1, ic.inputLabels.length);
+    const outCount = Math.max(1, ic.outputLabels.length);
+    const getDyList = (n: number): number[] => {
+      if (n === 1) return [0];
+      if (n === 2) return [-1, 1];
+      if (n === 3) return [-1, 0, 1];
+      return [-2, -1, 1, 2];
+    };
+    const inDys = getDyList(inCount);
+    const outDys = getDyList(outCount);
+    const inputs: PinDef[] = ic.inputLabels.map((lbl, idx) => ({
+      id: idx,
+      label: lbl,
+      dx: -2,
+      dy: inDys[idx] ?? idx,
+    }));
+    const outputs: PinDef[] = ic.outputLabels.map((lbl, idx) => ({
+      id: inCount + idx,
+      label: lbl,
+      dx: 2,
+      dy: outDys[idx] ?? idx,
+    }));
+    return {
+      inputs,
+      outputs,
+      delay: Math.max(1, ic.delay),
+      cost: Math.max(1, ic.gateCost),
+    };
+  }
+  return getDigitalGateSpec(comp.type);
 }
 
 export function getAllDigitalPins(type: DigitalGateType): Array<PinDef & { dir: 'in' | 'out' }> {
@@ -120,23 +169,35 @@ export function getAllDigitalPins(type: DigitalGateType): Array<PinDef & { dir: 
   ];
 }
 
+export function getComponentDigitalPins(
+  comp: DigitalComponent,
+  customIcMap?: Record<string, CustomIcDef>
+): Array<PinDef & { dir: 'in' | 'out' }> {
+  const spec = getDigitalComponentSpec(comp, customIcMap);
+  return [
+    ...spec.inputs.map((p) => ({ ...p, dir: 'in' as const })),
+    ...spec.outputs.map((p) => ({ ...p, dir: 'out' as const })),
+  ];
+}
+
 /**
  * Engine B: Digital Logic Evaluator
  * Performs topological sort on combinational graph, detects zero-delay cycles,
  * calculates longest gate propagation delay & total gate cost, and computes next tick states
- * for sequential delay elements.
+ * for sequential delay elements. Supports user-packaged Custom IC chips natively.
  */
 export function evaluateDigitalCircuit(
   components: DigitalComponent[],
   wires: CircuitWire[],
-  delayStates: Record<string, 0 | 1> = {}
+  delayStates: Record<string, 0 | 1> = {},
+  customIcMap?: Record<string, CustomIcDef>
 ): DigitalSimResult {
   const compMap = new Map<string, DigitalComponent>();
   let gateCost = 0;
 
   for (const c of components) {
     compMap.set(c.id, c);
-    gateCost += getDigitalGateSpec(c.type).cost;
+    gateCost += getDigitalComponentSpec(c, customIcMap).cost;
   }
 
   // Normalize directed connections: output pin -> input pin
@@ -152,7 +213,7 @@ export function evaluateDigitalCircuit(
   const isOutputPin = (compId: string, pinId: number): boolean => {
     const comp = compMap.get(compId);
     if (!comp) return false;
-    return getDigitalGateSpec(comp.type).outputs.some((p) => p.id === pinId);
+    return getDigitalComponentSpec(comp, customIcMap).outputs.some((p) => p.id === pinId);
   };
 
   for (const w of wires) {
@@ -229,7 +290,7 @@ export function evaluateDigitalCircuit(
 
   for (const cid of order) {
     const c = compMap.get(cid)!;
-    const spec = getDigitalGateSpec(c.type);
+    const spec = getDigitalComponentSpec(c, customIcMap);
 
     switch (c.type) {
       case 'in_bit': {
@@ -324,6 +385,23 @@ export function evaluateDigitalCircuit(
         pinDelays[`${c.id}:3`] = baseD;
         break;
       }
+      case 'custom_ic': {
+        const ic = c.customIcId ? customIcMap?.[c.customIcId] : undefined;
+        let maxInDelay = 0;
+        let keyBits = '';
+        for (const p of spec.inputs) {
+          const r = readInput(c.id, p.id);
+          keyBits += String(r.val);
+          if (r.delay > maxInDelay) maxInDelay = r.delay;
+        }
+        const outRow = ic?.truthTable[keyBits] ?? [];
+        const baseD = maxInDelay + spec.delay;
+        spec.outputs.forEach((p, idx) => {
+          pinValues[`${c.id}:${p.id}`] = (outRow[idx] ?? 0) as 0 | 1;
+          pinDelays[`${c.id}:${p.id}`] = baseD;
+        });
+        break;
+      }
     }
   }
 
@@ -358,12 +436,115 @@ export function evaluateDigitalCircuit(
 }
 
 /**
+ * Compile any combinational digital circuit (1–4 IN pins, 1–2 OUT pins, cycle-free)
+ * into a reusable Custom IC Chip with an exhaustive truth table, gate cost, and propagation delay.
+ */
+export function compileCustomIc(params: {
+  name: string;
+  color: string;
+  components: DigitalComponent[];
+  wires: CircuitWire[];
+  customIcMap?: Record<string, CustomIcDef>;
+}):
+  | { ok: true; ic: CustomIcDef }
+  | { ok: false; errorZh: string; errorEn: string } {
+  const cleanName = params.name.trim().toUpperCase().slice(0, 12);
+  if (!cleanName) {
+    return {
+      ok: false,
+      errorZh: '请先输入芯片名称（1~12个字符，如 MY_XOR）。',
+      errorEn: 'Please enter a chip name (1–12 chars, e.g. MY_XOR).',
+    };
+  }
+  const hasDelay = params.components.some((c) => c.type === 'delay');
+  if (hasDelay) {
+    return {
+      ok: false,
+      errorZh: '自定义封装目前支持纯组合逻辑芯片（画布中不可包含 DELAY 时序元件）。',
+      errorEn: 'Custom IC packaging currently supports combinational circuits (remove DELAY elements).',
+    };
+  }
+  const inputs = params.components
+    .filter((c) => c.type === 'in_bit')
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const outputs = params.components
+    .filter((c) => c.type === 'out_bit')
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+
+  if (inputs.length < 1 || inputs.length > 4) {
+    return {
+      ok: false,
+      errorZh: `封装芯片需要 1～4 个输入引脚（当前 ${inputs.length} 个）。`,
+      errorEn: `Custom IC requires 1–4 IN pins (currently ${inputs.length}).`,
+    };
+  }
+  if (outputs.length < 1 || outputs.length > 2) {
+    return {
+      ok: false,
+      errorZh: `封装芯片需要 1～2 个输出引脚（当前 ${outputs.length} 个）。`,
+      errorEn: `Custom IC requires 1–2 OUT pins (currently ${outputs.length}).`,
+    };
+  }
+
+  const inputLabels = inputs.map((c, i) => (c.label?.trim() || `I${i}`).slice(0, 5));
+  const outputLabels = outputs.map((c, i) => (c.label?.trim() || `Q${i}`).slice(0, 5));
+
+  const truthTable: Record<string, Array<0 | 1>> = {};
+  const totalCombos = 1 << inputs.length;
+  let maxDelay = 1;
+  let gateCost = 1;
+
+  for (let mask = 0; mask < totalCombos; mask++) {
+    const bits: Array<0 | 1> = [];
+    for (let b = 0; b < inputs.length; b++) {
+      bits.push(((mask >> (inputs.length - 1 - b)) & 1) as 0 | 1);
+    }
+    const key = bits.join('');
+    const cloned = params.components.map((c) => {
+      const inIdx = inputs.findIndex((inp) => inp.id === c.id);
+      if (inIdx !== -1) {
+        return { ...c, value: bits[inIdx] };
+      }
+      return c;
+    });
+
+    const sim = evaluateDigitalCircuit(cloned, params.wires, {}, params.customIcMap);
+    if (sim.hasCycle) {
+      return {
+        ok: false,
+        errorZh: '检测到组合逻辑循环依赖，无法封装为稳定芯片！',
+        errorEn: 'Combinational cycle detected — cannot package unstable circuit!',
+      };
+    }
+    gateCost = Math.max(1, sim.gateCost);
+    if (sim.maxDelay > maxDelay) maxDelay = sim.maxDelay;
+    truthTable[key] = outputs.map((out) => sim.outputs[out.id] ?? 0);
+  }
+
+  return {
+    ok: true,
+    ic: {
+      id: `ic_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      color: params.color || '#38bdf8',
+      inputLabels,
+      outputLabels,
+      truthTable,
+      gateCost,
+      delay: maxDelay,
+      createdAt: Date.now(),
+    },
+  };
+}
+
+/**
  * Automated Truth Table Verifier for combinational digital levels.
  */
 export function verifyDigitalTruthTable(
   components: DigitalComponent[],
   wires: CircuitWire[],
-  truthTable: TruthTableRow[]
+  truthTable: TruthTableRow[],
+  customIcMap?: Record<string, CustomIcDef>
 ): {
   passed: boolean;
   hasCycle: boolean;
@@ -384,7 +565,7 @@ export function verifyDigitalTruthTable(
       return c;
     });
 
-    const res = evaluateDigitalCircuit(cloned, wires);
+    const res = evaluateDigitalCircuit(cloned, wires, {}, customIcMap);
     if (res.hasCycle) hasCycle = true;
     gateCost = res.gateCost;
     if (res.maxDelay > maxDelay) maxDelay = res.maxDelay;

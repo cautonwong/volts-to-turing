@@ -20,7 +20,9 @@ import { soundFx } from '@/lib/sim/soundFx';
 import {
   AnalogComponent,
   AnalogComponentType,
+  CircuitBlueprintPayload,
   CircuitWire,
+  CustomIcDef,
   DigitalComponent,
   DigitalGateType,
   Lang,
@@ -54,11 +56,22 @@ const ElectricKingdomModal = dynamic(
   () => import('./ElectricKingdomModal').then((m) => m.ElectricKingdomModal),
   { ssr: false }
 );
+const CustomIcPackagerModal = dynamic(
+  () => import('./EngineeringModals').then((m) => m.CustomIcPackagerModal),
+  { ssr: false }
+);
+const BlueprintShareModal = dynamic(
+  () => import('./EngineeringModals').then((m) => m.BlueprintShareModal),
+  { ssr: false }
+);
 import {
   Activity,
   BookOpen,
   CheckCircle2,
+  ClipboardPaste,
   Clock,
+  Copy,
+  Cpu,
   Eye,
   Globe,
   HelpCircle,
@@ -67,8 +80,10 @@ import {
   Network,
   Pause,
   Play,
+  Redo2,
   RotateCcw,
   RotateCw,
+  Share2,
   Square,
   Trash2,
   Undo2,
@@ -115,6 +130,7 @@ const DIGITAL_LABELS: Record<DigitalGateType, { zh: string; en: string }> = {
   delay: { zh: '延迟线', en: 'DELAY' },
   const_high: { zh: '恒高 1', en: 'HIGH 1' },
   const_low: { zh: '恒低 0', en: 'LOW 0' },
+  custom_ic: { zh: '自定义芯片', en: 'Custom IC' },
 };
 
 interface UndoSnapshot {
@@ -168,12 +184,23 @@ export default function GameShell({
     () => initialLvl.starterAssembly ?? ''
   );
   const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoSnapshot[]>([]);
+  const [customIcs, setCustomIcs] = useState<Record<string, CustomIcDef>>({});
 
-  // Interaction tools
+  // Interaction tools & CAD clipboard
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [placingType, setPlacingType] = useState<
     AnalogComponentType | DigitalGateType | null
   >(null);
+  const [placingCustomIcId, setPlacingCustomIcId] = useState<string | null>(null);
+  const [clipboard, setClipboard] = useState<{
+    engine: 'analog' | 'digital';
+    analogComponents: AnalogComponent[];
+    analogWires: CircuitWire[];
+    digitalComponents: DigitalComponent[];
+    digitalWires: CircuitWire[];
+  } | null>(null);
   const [deleteMode, setDeleteMode] = useState(false);
   const [hoverProbe, setHoverProbe] = useState<{
     label: string;
@@ -189,6 +216,8 @@ export default function GameShell({
   const [showCodex, setShowCodex] = useState(false);
   const [showAtlas, setShowAtlas] = useState(false);
   const [showXRay, setShowXRay] = useState(false);
+  const [showIcPackager, setShowIcPackager] = useState(false);
+  const [showBlueprintModal, setShowBlueprintModal] = useState(false);
   const [showLeapModal, setShowLeapModal] = useState(false);
   const [showFinaleModal, setShowFinaleModal] = useState(false);
   const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
@@ -226,6 +255,9 @@ export default function GameShell({
           if (Array.isArray(parsed.seenStories)) {
             hydratedSeen = parsed.seenStories;
             setSeenStories(parsed.seenStories);
+          }
+          if (parsed.customIcs && typeof parsed.customIcs === 'object') {
+            setCustomIcs(parsed.customIcs);
           }
         }
       } catch {
@@ -278,18 +310,18 @@ export default function GameShell({
     return () => window.clearTimeout(timer);
   }, [initialIntent, initialLang]);
 
-  // Persist progress to localStorage (only after initial load completes)
+  // Persist progress & Custom IC library to localStorage (only after initial load completes)
   useEffect(() => {
     if (!hasHydratedSaveRef.current) return;
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ scores, academyMode, lang, seenStories })
+        JSON.stringify({ scores, academyMode, lang, seenStories, customIcs })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [scores, academyMode, lang, seenStories]);
+  }, [scores, academyMode, lang, seenStories, customIcs]);
 
   // Sync document.body.dataset.state for game shell state machine
   useEffect(() => {
@@ -332,11 +364,14 @@ export default function GameShell({
     setLogicHistory([]);
     setAssemblyCode(lvl.starterAssembly ?? '');
     setSelectedId(null);
+    setSelectedIds([]);
     setPlacingType(null);
+    setPlacingCustomIcId(null);
     setDeleteMode(false);
     setHintTier(0);
     setLastOutcome(null);
     setUndoStack([]);
+    setRedoStack([]);
   }, []);
 
   const openStoryScene = useCallback((sceneId: string) => {
@@ -405,8 +440,8 @@ export default function GameShell({
 
   const digitalSim = useMemo(() => {
     if (level.engine !== 'digital') return null;
-    return evaluateDigitalCircuit(digitalComponents, digitalWires, delayStates);
-  }, [level.engine, digitalComponents, digitalWires, delayStates]);
+    return evaluateDigitalCircuit(digitalComponents, digitalWires, delayStates, customIcs);
+  }, [level.engine, digitalComponents, digitalWires, delayStates, customIcs]);
 
   const hasDelayGate = useMemo(
     () =>
@@ -478,8 +513,9 @@ export default function GameShell({
       level,
       digitalComponents,
       digitalWires,
+      customIcs,
     });
-  }, [level, digitalComponents, digitalWires]);
+  }, [level, digitalComponents, digitalWires, customIcs]);
 
   // Live analog logic truth table preview for 2-11 / 2-12 / 2-13 / 2-14 / 2-15 / 2-16
   const liveAnalogCmosVerify = useMemo(() => {
@@ -500,7 +536,290 @@ export default function GameShell({
     });
   }, [level, analogComponents, analogWires]);
 
-  // Keyboard shortcuts (Esc/P Pause, M Mute, Z Undo, 1..9 Palette)
+  const pushUndo = useCallback(() => {
+    setUndoStack((prev) => [
+      ...prev.slice(-39),
+      {
+        analogComponents: analogComponents.map((c) => ({ ...c })),
+        analogWires: analogWires.map((w) => ({ ...w })),
+        digitalComponents: digitalComponents.map((c) => ({ ...c })),
+        digitalWires: digitalWires.map((w) => ({ ...w })),
+      },
+    ]);
+    setRedoStack([]);
+  }, [analogComponents, analogWires, digitalComponents, digitalWires]);
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setRedoStack((prev) => [
+      ...prev.slice(-39),
+      {
+        analogComponents: analogComponents.map((c) => ({ ...c })),
+        analogWires: analogWires.map((w) => ({ ...w })),
+        digitalComponents: digitalComponents.map((c) => ({ ...c })),
+        digitalWires: digitalWires.map((w) => ({ ...w })),
+      },
+    ]);
+    setAnalogComponents(last.analogComponents);
+    setAnalogWires(last.analogWires);
+    setDigitalComponents(last.digitalComponents);
+    setDigitalWires(last.digitalWires);
+    setUndoStack((prev) => prev.slice(0, -1));
+    soundFx.playCadSnap();
+  }, [undoStack, analogComponents, analogWires, digitalComponents, digitalWires]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [
+      ...prev.slice(-39),
+      {
+        analogComponents: analogComponents.map((c) => ({ ...c })),
+        analogWires: analogWires.map((w) => ({ ...w })),
+        digitalComponents: digitalComponents.map((c) => ({ ...c })),
+        digitalWires: digitalWires.map((w) => ({ ...w })),
+      },
+    ]);
+    setAnalogComponents(next.analogComponents);
+    setAnalogWires(next.analogWires);
+    setDigitalComponents(next.digitalComponents);
+    setDigitalWires(next.digitalWires);
+    setRedoStack((prev) => prev.slice(0, -1));
+    soundFx.playCadSnap();
+  }, [redoStack, analogComponents, analogWires, digitalComponents, digitalWires]);
+
+  const activeSelectedIds = useMemo(() => {
+    if (selectedIds.length > 0) return selectedIds;
+    return selectedId ? [selectedId] : [];
+  }, [selectedIds, selectedId]);
+
+  const handleCopySelected = useCallback(() => {
+    if (level.engine !== 'analog' && level.engine !== 'digital') return;
+    if (activeSelectedIds.length === 0) return;
+    const idSet = new Set(activeSelectedIds);
+    if (level.engine === 'analog') {
+      const comps = analogComponents
+        .filter((c) => idSet.has(c.id) && !c.locked)
+        .map((c) => ({ ...c }));
+      if (comps.length === 0) return;
+      const validIds = new Set(comps.map((c) => c.id));
+      const wires = analogWires
+        .filter((w) => validIds.has(w.fromComp) && validIds.has(w.toComp))
+        .map((w) => ({ ...w }));
+      setClipboard({
+        engine: 'analog',
+        analogComponents: comps,
+        analogWires: wires,
+        digitalComponents: [],
+        digitalWires: [],
+      });
+      soundFx.playCadSnap();
+    } else {
+      const comps = digitalComponents
+        .filter((c) => idSet.has(c.id) && !c.locked)
+        .map((c) => ({ ...c }));
+      if (comps.length === 0) return;
+      const validIds = new Set(comps.map((c) => c.id));
+      const wires = digitalWires
+        .filter((w) => validIds.has(w.fromComp) && validIds.has(w.toComp))
+        .map((w) => ({ ...w }));
+      setClipboard({
+        engine: 'digital',
+        analogComponents: [],
+        analogWires: [],
+        digitalComponents: comps,
+        digitalWires: wires,
+      });
+      soundFx.playCadSnap();
+    }
+  }, [level.engine, activeSelectedIds, analogComponents, analogWires, digitalComponents, digitalWires]);
+
+  const handlePasteClipboard = useCallback(() => {
+    if (!clipboard || clipboard.engine !== level.engine) return;
+    pushUndo();
+    const stamp = Date.now().toString(36);
+    const idMap = new Map<string, string>();
+
+    if (level.engine === 'analog') {
+      const clonedComps = clipboard.analogComponents.map((c, idx) => {
+        const newId = `cp_${stamp}_${idx}`;
+        idMap.set(c.id, newId);
+        return { ...c, id: newId, locked: false, x: c.x + 2, y: c.y + 1 };
+      });
+      const clonedWires = clipboard.analogWires.map((w, idx) => ({
+        ...w,
+        id: `cw_${stamp}_${idx}`,
+        fromComp: idMap.get(w.fromComp) ?? w.fromComp,
+        toComp: idMap.get(w.toComp) ?? w.toComp,
+      }));
+      setAnalogComponents((prev) => [...prev, ...clonedComps]);
+      setAnalogWires((prev) => [...prev, ...clonedWires]);
+      const nextIds = clonedComps.map((c) => c.id);
+      setSelectedIds(nextIds);
+      setSelectedId(nextIds[0] ?? null);
+    } else {
+      const clonedComps = clipboard.digitalComponents.map((c, idx) => {
+        const newId = `cp_${stamp}_${idx}`;
+        idMap.set(c.id, newId);
+        return { ...c, id: newId, locked: false, x: c.x + 2, y: c.y + 1 };
+      });
+      const clonedWires = clipboard.digitalWires.map((w, idx) => ({
+        ...w,
+        id: `cw_${stamp}_${idx}`,
+        fromComp: idMap.get(w.fromComp) ?? w.fromComp,
+        toComp: idMap.get(w.toComp) ?? w.toComp,
+      }));
+      setDigitalComponents((prev) => [...prev, ...clonedComps]);
+      setDigitalWires((prev) => [...prev, ...clonedWires]);
+      const nextIds = clonedComps.map((c) => c.id);
+      setSelectedIds(nextIds);
+      setSelectedId(nextIds[0] ?? null);
+    }
+    soundFx.playCadSnap();
+  }, [clipboard, level.engine, pushUndo]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (level.engine !== 'analog' && level.engine !== 'digital') return;
+    if (activeSelectedIds.length === 0) return;
+    const idSet = new Set(activeSelectedIds);
+    const stamp = Date.now().toString(36);
+    const idMap = new Map<string, string>();
+
+    if (level.engine === 'analog') {
+      const src = analogComponents.filter((c) => idSet.has(c.id) && !c.locked);
+      if (src.length === 0) return;
+      pushUndo();
+      const validIds = new Set(src.map((c) => c.id));
+      const clonedComps = src.map((c, idx) => {
+        const newId = `dup_${stamp}_${idx}`;
+        idMap.set(c.id, newId);
+        return { ...c, id: newId, locked: false, x: c.x + 2, y: c.y + 1 };
+      });
+      const clonedWires = analogWires
+        .filter((w) => validIds.has(w.fromComp) && validIds.has(w.toComp))
+        .map((w, idx) => ({
+          ...w,
+          id: `dw_${stamp}_${idx}`,
+          fromComp: idMap.get(w.fromComp) ?? w.fromComp,
+          toComp: idMap.get(w.toComp) ?? w.toComp,
+        }));
+      setAnalogComponents((prev) => [...prev, ...clonedComps]);
+      setAnalogWires((prev) => [...prev, ...clonedWires]);
+      const nextIds = clonedComps.map((c) => c.id);
+      setSelectedIds(nextIds);
+      setSelectedId(nextIds[0] ?? null);
+      soundFx.playCadSnap();
+    } else {
+      const src = digitalComponents.filter((c) => idSet.has(c.id) && !c.locked);
+      if (src.length === 0) return;
+      pushUndo();
+      const validIds = new Set(src.map((c) => c.id));
+      const clonedComps = src.map((c, idx) => {
+        const newId = `dup_${stamp}_${idx}`;
+        idMap.set(c.id, newId);
+        return { ...c, id: newId, locked: false, x: c.x + 2, y: c.y + 1 };
+      });
+      const clonedWires = digitalWires
+        .filter((w) => validIds.has(w.fromComp) && validIds.has(w.toComp))
+        .map((w, idx) => ({
+          ...w,
+          id: `dw_${stamp}_${idx}`,
+          fromComp: idMap.get(w.fromComp) ?? w.fromComp,
+          toComp: idMap.get(w.toComp) ?? w.toComp,
+        }));
+      setDigitalComponents((prev) => [...prev, ...clonedComps]);
+      setDigitalWires((prev) => [...prev, ...clonedWires]);
+      const nextIds = clonedComps.map((c) => c.id);
+      setSelectedIds(nextIds);
+      setSelectedId(nextIds[0] ?? null);
+      soundFx.playCadSnap();
+    }
+  }, [level.engine, activeSelectedIds, analogComponents, analogWires, digitalComponents, digitalWires, pushUndo]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (level.engine !== 'analog' && level.engine !== 'digital') return;
+    if (activeSelectedIds.length === 0) return;
+    const idSet = new Set(activeSelectedIds);
+    if (level.engine === 'analog') {
+      const removable = new Set(
+        analogComponents.filter((c) => idSet.has(c.id) && !c.locked).map((c) => c.id)
+      );
+      if (removable.size === 0) return;
+      pushUndo();
+      setAnalogComponents((prev) => prev.filter((c) => !removable.has(c.id)));
+      setAnalogWires((prev) =>
+        prev.filter((w) => !removable.has(w.fromComp) && !removable.has(w.toComp))
+      );
+    } else {
+      const removable = new Set(
+        digitalComponents.filter((c) => idSet.has(c.id) && !c.locked).map((c) => c.id)
+      );
+      if (removable.size === 0) return;
+      pushUndo();
+      setDigitalComponents((prev) => prev.filter((c) => !removable.has(c.id)));
+      setDigitalWires((prev) =>
+        prev.filter((w) => !removable.has(w.fromComp) && !removable.has(w.toComp))
+      );
+    }
+    setSelectedId(null);
+    setSelectedIds([]);
+    soundFx.playCadSnap();
+  }, [level.engine, activeSelectedIds, analogComponents, digitalComponents, pushUndo]);
+
+  const handleRotateSelectedAnalog = useCallback(() => {
+    if (level.engine !== 'analog' || activeSelectedIds.length === 0) return;
+    const idSet = new Set(activeSelectedIds);
+    const hasRotatable = analogComponents.some((c) => idSet.has(c.id) && !c.locked);
+    if (!hasRotatable) return;
+    pushUndo();
+    setAnalogComponents((prev) =>
+      prev.map((c) =>
+        idSet.has(c.id) && !c.locked
+          ? {
+              ...c,
+              rotation: (((c.rotation ?? 0) + 90) % 360) as 0 | 90 | 180 | 270,
+            }
+          : c
+      )
+    );
+    soundFx.playCadSnap();
+  }, [level.engine, activeSelectedIds, analogComponents, pushUndo]);
+
+  const handleImportBlueprint = useCallback(
+    (payload: CircuitBlueprintPayload) => {
+      pushUndo();
+      if (payload.customIcs && payload.customIcs.length > 0) {
+        setCustomIcs((prev) => {
+          const next = { ...prev };
+          for (const ic of payload.customIcs!) {
+            if (ic && ic.id) next[ic.id] = ic;
+          }
+          return next;
+        });
+      }
+      if (payload.engine === 'analog' && payload.analogComponents && payload.analogWires) {
+        setAnalogComponents(payload.analogComponents.map((c) => ({ ...c })));
+        setAnalogWires(payload.analogWires.map((w) => ({ ...w })));
+      } else if (
+        payload.engine === 'digital' &&
+        payload.digitalComponents &&
+        payload.digitalWires
+      ) {
+        setDigitalComponents(payload.digitalComponents.map((c) => ({ ...c })));
+        setDigitalWires(payload.digitalWires.map((w) => ({ ...w })));
+        setDelayStates({});
+        setAutoClock(false);
+        setClockTick(0);
+        setLogicHistory([]);
+      }
+      setSelectedId(null);
+      setSelectedIds([]);
+    },
+    [pushUndo]
+  );
+
+  // Keyboard shortcuts (Esc/P Pause, M Mute, CAD Ctrl+Z/Y/C/V/D, Delete, R Rotate)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (screen === 'title') return;
@@ -512,22 +831,70 @@ export default function GameShell({
         return;
       }
 
-      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+
+      if (mod && k === 'z') {
         e.preventDefault();
-        if (showKingdom) setShowKingdom(false);
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if (mod && k === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (mod && k === 'c') {
+        e.preventDefault();
+        handleCopySelected();
+        return;
+      }
+      if (mod && k === 'v') {
+        e.preventDefault();
+        handlePasteClipboard();
+        return;
+      }
+      if (mod && k === 'd') {
+        e.preventDefault();
+        handleDuplicateSelected();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (activeSelectedIds.length > 0 && (level.engine === 'analog' || level.engine === 'digital')) {
+          e.preventDefault();
+          handleDeleteSelected();
+          return;
+        }
+      }
+      if (!mod && k === 'r' && level.engine === 'analog') {
+        e.preventDefault();
+        handleRotateSelectedAnalog();
+        return;
+      }
+
+      if (e.key === 'Escape' || (!mod && k === 'p')) {
+        e.preventDefault();
+        if (showIcPackager) setShowIcPackager(false);
+        else if (showBlueprintModal) setShowBlueprintModal(false);
+        else if (showKingdom) setShowKingdom(false);
         else if (showAtlas) setShowAtlas(false);
         else if (showTechTree) setShowTechTree(false);
         else if (showCodex) setShowCodex(false);
         else if (showXRay) setShowXRay(false);
-        else if (placingType || deleteMode) {
+        else if (placingType || placingCustomIcId || deleteMode) {
           setPlacingType(null);
+          setPlacingCustomIcId(null);
           setDeleteMode(false);
+        } else if (selectedIds.length > 0 || selectedId) {
+          setSelectedId(null);
+          setSelectedIds([]);
         } else if (screen === 'playing') {
           setScreen('paused');
         } else if (screen === 'paused') {
           setScreen('playing');
         }
-      } else if (e.key.toLowerCase() === 'm') {
+      } else if (!mod && k === 'm') {
         setMuted((prev) => {
           soundFx.muted = !prev;
           return !prev;
@@ -536,29 +903,30 @@ export default function GameShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, showKingdom, showAtlas, showTechTree, showCodex, showXRay, placingType, deleteMode]);
-
-  const pushUndo = useCallback(() => {
-    setUndoStack((prev) => [
-      ...prev.slice(-24),
-      {
-        analogComponents: analogComponents.map((c) => ({ ...c })),
-        analogWires: analogWires.map((w) => ({ ...w })),
-        digitalComponents: digitalComponents.map((c) => ({ ...c })),
-        digitalWires: digitalWires.map((w) => ({ ...w })),
-      },
-    ]);
-  }, [analogComponents, analogWires, digitalComponents, digitalWires]);
-
-  const handleUndo = () => {
-    if (undoStack.length === 0) return;
-    const last = undoStack[undoStack.length - 1];
-    setAnalogComponents(last.analogComponents);
-    setAnalogWires(last.analogWires);
-    setDigitalComponents(last.digitalComponents);
-    setDigitalWires(last.digitalWires);
-    setUndoStack((prev) => prev.slice(0, -1));
-  };
+  }, [
+    screen,
+    level.engine,
+    showIcPackager,
+    showBlueprintModal,
+    showKingdom,
+    showAtlas,
+    showTechTree,
+    showCodex,
+    showXRay,
+    placingType,
+    placingCustomIcId,
+    deleteMode,
+    selectedId,
+    selectedIds,
+    activeSelectedIds,
+    handleUndo,
+    handleRedo,
+    handleCopySelected,
+    handlePasteClipboard,
+    handleDuplicateSelected,
+    handleDeleteSelected,
+    handleRotateSelectedAnalog,
+  ]);
 
   /* ---------- CANVAS INTERACTION HANDLERS ---------- */
   const handleToggleInteractive = useCallback(
@@ -604,6 +972,28 @@ export default function GameShell({
       } else {
         setDigitalComponents((prev) =>
           prev.map((c) => (c.id === id ? { ...c, x: gx, y: gy } : c))
+        );
+      }
+    },
+    [level.engine]
+  );
+
+  const handleMoveMultiple = useCallback(
+    (moves: Array<{ id: string; gx: number; gy: number }>) => {
+      const moveMap = new Map(moves.map((m) => [m.id, m]));
+      if (level.engine === 'analog') {
+        setAnalogComponents((prev) =>
+          prev.map((c) => {
+            const m = moveMap.get(c.id);
+            return m ? { ...c, x: m.gx, y: m.gy } : c;
+          })
+        );
+      } else {
+        setDigitalComponents((prev) =>
+          prev.map((c) => {
+            const m = moveMap.get(c.id);
+            return m ? { ...c, x: m.gx, y: m.gy } : c;
+          })
         );
       }
     },
@@ -712,22 +1102,38 @@ export default function GameShell({
         };
         setAnalogComponents((prev) => [...prev, newComp]);
         setSelectedId(id);
+        setSelectedIds([id]);
       } else {
         const type = placingType as DigitalGateType;
+        const icDef =
+          type === 'custom_ic' && placingCustomIcId
+            ? customIcs[placingCustomIcId]
+            : undefined;
         const newComp: DigitalComponent = {
           id,
           type,
+          customIcId: type === 'custom_ic' ? placingCustomIcId ?? undefined : undefined,
           x: gx,
           y: gy,
           value: type === 'in_bit' ? 0 : undefined,
-          label: type === 'in_bit' ? 'IN' : type === 'out_bit' ? 'OUT' : undefined,
+          label:
+            type === 'custom_ic'
+              ? icDef?.name ?? 'IC'
+              : type === 'in_bit'
+                ? 'IN'
+                : type === 'out_bit'
+                  ? 'OUT'
+                  : undefined,
         };
         setDigitalComponents((prev) => [...prev, newComp]);
         setSelectedId(id);
+        setSelectedIds([id]);
       }
+      soundFx.playCadSnap();
       setPlacingType(null);
+      setPlacingCustomIcId(null);
     },
-    [placingType, level.engine, lang, pushUndo]
+    [placingType, placingCustomIcId, customIcs, level.engine, lang, pushUndo]
   );
 
   /* ---------- VERIFICATION & LEVEL PROGRESSION ---------- */
@@ -741,6 +1147,7 @@ export default function GameShell({
       analogTransientV: transientRef.current.capacitorVoltages,
       digitalComponents,
       digitalWires,
+      customIcs,
       assemblyCode,
     });
     setLastOutcome(outcome);
@@ -778,7 +1185,7 @@ export default function GameShell({
     } else {
       soundFx.playSwitchClick();
     }
-  }, [level, microState, parametricState, analogComponents, analogWires, digitalComponents, digitalWires, assemblyCode, analogSim]);
+  }, [level, microState, parametricState, analogComponents, analogWires, digitalComponents, digitalWires, customIcs, assemblyCode, analogSim]);
 
   const handleLoadReferenceSolution = () => {
     pushUndo();
@@ -1019,16 +1426,55 @@ export default function GameShell({
             </button>
           )}
 
-          {level.engine !== 'assembly' && level.engine !== 'parametric' && level.engine !== 'micro' && (
+          {level.engine === 'digital' && (
             <button
               type="button"
-              onClick={handleUndo}
-              disabled={undoStack.length === 0}
-              aria-label={lang === 'zh' ? '撤销' : 'Undo'}
-              className="hidden sm:inline-flex p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
+              onClick={() => setShowIcPackager(true)}
+              data-testid="open-ic-packager-btn"
+              aria-label={lang === 'zh' ? '封装自定义芯片' : 'Package Custom IC'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] hover:text-white bg-[#132535] border border-[#38bdf8]/45 hover:border-[#38bdf8] rounded-md cursor-pointer whitespace-nowrap"
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              <Cpu className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <span className="hidden md:inline">
+                {lang === 'zh' ? '封装芯片' : 'Pack IC'}
+              </span>
             </button>
+          )}
+
+          {(level.engine === 'analog' || level.engine === 'digital') && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowBlueprintModal(true)}
+                data-testid="open-blueprint-btn"
+                aria-label={lang === 'zh' ? '电路蓝图导入导出' : 'Blueprint Share'}
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-[#fde68a] hover:text-white bg-[#1f1e18] border border-[#e0a84b]/40 hover:border-[#e0a84b] rounded-md cursor-pointer whitespace-nowrap"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#e0a84b]" />
+                <span className="hidden xl:inline">
+                  {lang === 'zh' ? '蓝图' : 'Blueprint'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                aria-label={lang === 'zh' ? '撤销 (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+                className="hidden sm:inline-flex p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                data-testid="cad-redo-btn"
+                aria-label={lang === 'zh' ? '重做 (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+                className="hidden sm:inline-flex p-2 text-[#cbd5e1] hover:text-white bg-[#1b2630] disabled:opacity-40 rounded-md cursor-pointer"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
 
           <button
@@ -1157,12 +1603,23 @@ export default function GameShell({
               digitalComponents={digitalComponents}
               digitalWires={digitalWires}
               digitalSim={digitalSim}
+              customIcs={customIcs}
               selectedId={selectedId}
+              selectedIds={selectedIds}
               placingType={placingType}
+              placingCustomIcId={placingCustomIcId}
               deleteMode={deleteMode}
-              onSelectComponent={setSelectedId}
+              onSelectComponent={(id) => {
+                setSelectedId(id);
+                setSelectedIds(id ? [id] : []);
+              }}
+              onSelectMultiple={(ids) => {
+                setSelectedIds(ids);
+                setSelectedId(ids[0] ?? null);
+              }}
               onToggleInteractive={handleToggleInteractive}
               onMoveComponent={handleMoveComponent}
+              onMoveMultiple={handleMoveMultiple}
               onAddWire={handleAddWire}
               onDeleteWire={handleDeleteWire}
               onDeleteComponent={handleDeleteComponent}
@@ -1222,13 +1679,14 @@ export default function GameShell({
             </div>
           )}
 
-          {/* Bottom Unified Component Dock (Analog & Digital) */}
+          {/* Bottom Unified Component Dock (Analog & Digital + User Custom ICs) */}
           {level.engine !== 'assembly' && level.engine !== 'micro' && level.engine !== 'parametric' && (
             <div className="shrink-0 px-14 py-2 bg-[#131c24] border-t border-[#243240] flex items-center justify-center gap-1.5 overflow-x-auto">
               <button
                 type="button"
                 onClick={() => {
                   setPlacingType(null);
+                  setPlacingCustomIcId(null);
                   setDeleteMode(false);
                 }}
                 className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
@@ -1237,13 +1695,14 @@ export default function GameShell({
                     : 'bg-[#1a2530] text-[#cbd5e1] border-[#2c3c4c] hover:border-[#64748b]'
                 }`}
               >
-                {lang === 'zh' ? '连线 / 交互' : 'Wire / Select'}
+                {lang === 'zh' ? '连线 / 框选' : 'Wire / Select'}
               </button>
 
               <button
                 type="button"
                 onClick={() => {
                   setPlacingType(null);
+                  setPlacingCustomIcId(null);
                   setDeleteMode((d) => !d);
                 }}
                 className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 ${
@@ -1267,6 +1726,7 @@ export default function GameShell({
                         type="button"
                         onClick={() => {
                           setDeleteMode(false);
+                          setPlacingCustomIcId(null);
                           setPlacingType(active ? null : type);
                         }}
                         className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
@@ -1279,26 +1739,69 @@ export default function GameShell({
                       </button>
                     );
                   })
-                : (level.allowedDigital ?? []).map((type) => {
-                    const active = placingType === type;
-                    return (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => {
-                          setDeleteMode(false);
-                          setPlacingType(active ? null : type);
-                        }}
-                        className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                          active
-                            ? 'bg-[#15803d] text-white border-[#22c55e]'
-                            : 'bg-[#1a2530] text-[#e2e8f0] border-[#2c3c4c] hover:border-[#22c55e]'
-                        }`}
-                      >
-                        + {DIGITAL_LABELS[type][lang]}
-                      </button>
-                    );
-                  })}
+                : (
+                  <>
+                    {(level.allowedDigital ?? []).map((type) => {
+                      const active = placingType === type && !placingCustomIcId;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => {
+                            setDeleteMode(false);
+                            setPlacingCustomIcId(null);
+                            setPlacingType(active ? null : type);
+                          }}
+                          className={`px-3 py-1.5 text-xs font-medium rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            active
+                              ? 'bg-[#15803d] text-white border-[#22c55e]'
+                              : 'bg-[#1a2530] text-[#e2e8f0] border-[#2c3c4c] hover:border-[#22c55e]'
+                          }`}
+                        >
+                          + {DIGITAL_LABELS[type][lang]}
+                        </button>
+                      );
+                    })}
+
+                    {Object.values(customIcs).length > 0 && (
+                      <>
+                        <div className="w-px h-5 bg-[#2a3947] mx-1 shrink-0" />
+                        {Object.values(customIcs).map((ic) => {
+                          const active =
+                            placingType === 'custom_ic' && placingCustomIcId === ic.id;
+                          return (
+                            <button
+                              key={ic.id}
+                              type="button"
+                              data-testid={`place-custom-ic-${ic.id}`}
+                              onClick={() => {
+                                setDeleteMode(false);
+                                if (active) {
+                                  setPlacingType(null);
+                                  setPlacingCustomIcId(null);
+                                } else {
+                                  setPlacingType('custom_ic');
+                                  setPlacingCustomIcId(ic.id);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                                active
+                                  ? 'bg-[#0369a1] text-white border-[#38bdf8]'
+                                  : 'bg-[#13212f] text-[#bae6fd] border-[#38bdf8]/40 hover:border-[#38bdf8]'
+                              }`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: ic.color }}
+                              />
+                              <span>{ic.name}</span>
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+                  </>
+                )}
             </div>
           )}
         </div>
@@ -1345,8 +1848,70 @@ export default function GameShell({
               )}
             </section>
 
+            {/* Pro CAD Multi-Selection Group Actions */}
+            {(level.engine === 'analog' || level.engine === 'digital') &&
+              selectedIds.length > 1 && (
+                <section
+                  data-testid="cad-multiselect-bar"
+                  className="p-3 rounded-lg bg-[#132230] border border-[#38bdf8]/45 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#7dd3fc]">
+                      {lang === 'zh'
+                        ? `CAD 框选：已选中 ${selectedIds.length} 个元件`
+                        : `CAD Group: ${selectedIds.length} Selected`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(null);
+                        setSelectedIds([]);
+                      }}
+                      className="text-[11px] text-[#94a3b8] hover:text-white cursor-pointer"
+                    >
+                      {lang === 'zh' ? '取消' : 'Clear'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopySelected}
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold bg-[#1b2d3e] hover:bg-[#243d54] text-[#e2e8f0] rounded cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#38bdf8]" />
+                      <span>{lang === 'zh' ? '复制 Ctrl+C' : 'Copy'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePasteClipboard}
+                      disabled={!clipboard || clipboard.engine !== level.engine}
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold bg-[#1b2d3e] hover:bg-[#243d54] disabled:opacity-40 text-[#e2e8f0] rounded cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5 text-[#38bdf8]" />
+                      <span>{lang === 'zh' ? '粘贴 Ctrl+V' : 'Paste'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDuplicateSelected}
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold bg-[#1b2d3e] hover:bg-[#243d54] text-[#fde68a] rounded cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-[#e0a84b]" />
+                      <span>{lang === 'zh' ? '副本 Ctrl+D' : 'Duplicate'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteSelected}
+                      className="inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold bg-[#3b181d] hover:bg-[#522026] text-[#fca5a5] rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{lang === 'zh' ? '删除 Del' : 'Delete'}</span>
+                    </button>
+                  </div>
+                </section>
+              )}
+
             {/* Selected Component Inspector */}
-            {selectedAnalog && (
+            {selectedAnalog && selectedIds.length <= 1 && (
               <section className="p-3.5 rounded-lg bg-[#16202a] border border-[#2a3b4c] space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-[#faf6ee]">
@@ -1357,20 +1922,16 @@ export default function GameShell({
                       <>
                         <button
                           type="button"
-                          onClick={() =>
-                            setAnalogComponents((prev) =>
-                              prev.map((c) =>
-                                c.id === selectedAnalog.id
-                                  ? {
-                                      ...c,
-                                      rotation: (((c.rotation ?? 0) + 90) %
-                                        360) as 0 | 90 | 180 | 270,
-                                    }
-                                  : c
-                              )
-                            )
-                          }
-                          aria-label={lang === 'zh' ? '旋转元件' : 'Rotate'}
+                          onClick={handleDuplicateSelected}
+                          aria-label={lang === 'zh' ? '创建副本 (Ctrl+D)' : 'Duplicate (Ctrl+D)'}
+                          className="p-1 text-[#cbd5e1] hover:text-white bg-[#1e2c3a] rounded cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRotateSelectedAnalog}
+                          aria-label={lang === 'zh' ? '旋转元件 (R)' : 'Rotate (R)'}
                           className="p-1 text-[#cbd5e1] hover:text-white bg-[#1e2c3a] rounded cursor-pointer"
                         >
                           <RotateCw className="w-3.5 h-3.5" />
@@ -1487,24 +2048,62 @@ export default function GameShell({
               </section>
             )}
 
-            {/* Digital Selected Gate Inspector + Microscopic CMOS X-Ray Peek! */}
-            {selectedDigital && (
+            {/* Digital Selected Gate Inspector + Custom IC Info + Microscopic CMOS X-Ray Peek! */}
+            {selectedDigital && selectedIds.length <= 1 && (
               <section className="p-3.5 rounded-lg bg-[#16202a] border border-[#2a3b4c] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-[#faf6ee]">
-                    {DIGITAL_LABELS[selectedDigital.type][lang]}
+                    {selectedDigital.type === 'custom_ic'
+                      ? `${DIGITAL_LABELS.custom_ic[lang]} · ${
+                          (selectedDigital.customIcId &&
+                            customIcs[selectedDigital.customIcId]?.name) ||
+                          selectedDigital.label ||
+                          'IC'
+                        }`
+                      : DIGITAL_LABELS[selectedDigital.type][lang]}
                   </span>
                   {!selectedDigital.locked && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteComponent(selectedDigital.id)}
-                      aria-label={lang === 'zh' ? '删除逻辑门' : 'Delete Gate'}
-                      className="p-1 text-[#fca5a5] bg-[#3b181d] rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={handleDuplicateSelected}
+                        aria-label={lang === 'zh' ? '创建副本 (Ctrl+D)' : 'Duplicate (Ctrl+D)'}
+                        className="p-1 text-[#cbd5e1] hover:text-white bg-[#1e2c3a] rounded cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteComponent(selectedDigital.id)}
+                        aria-label={lang === 'zh' ? '删除逻辑门' : 'Delete Gate'}
+                        className="p-1 text-[#fca5a5] bg-[#3b181d] rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
+
+                {selectedDigital.type === 'custom_ic' &&
+                  selectedDigital.customIcId &&
+                  customIcs[selectedDigital.customIcId] && (
+                    <div className="p-2.5 rounded bg-[#0c141d] border border-[#253646] space-y-1 text-[11px] font-mono text-[#94a3b8]">
+                      <div className="flex items-center justify-between">
+                        <span>{lang === 'zh' ? '引脚拓扑' : 'Pinout'}</span>
+                        <span className="text-[#7dd3fc]">
+                          {customIcs[selectedDigital.customIcId].inputLabels.join(',')} →{' '}
+                          {customIcs[selectedDigital.customIcId].outputLabels.join(',')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span>{lang === 'zh' ? '封装指标' : 'Metrics'}</span>
+                        <span className="text-[#e2e8f0]">
+                          Cost {customIcs[selectedDigital.customIcId].gateCost} · Delay{' '}
+                          {customIcs[selectedDigital.customIcId].delay}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                 {selectedDigital.type === 'nand' && (
                   <button
@@ -1871,6 +2470,52 @@ export default function GameShell({
         <CmosXRayModal lang={lang} onClose={() => setShowXRay(false)} />
       )}
 
+      {showIcPackager && level.engine === 'digital' && (
+        <CustomIcPackagerModal
+          lang={lang}
+          digitalComponents={digitalComponents}
+          digitalWires={digitalWires}
+          customIcs={customIcs}
+          defaultName={level.code.replace(/[^A-Za-z0-9]/g, '_').slice(0, 10) || 'MY_IC'}
+          onSaveIc={(ic) => {
+            setCustomIcs((prev) => ({ ...prev, [ic.id]: ic }));
+          }}
+          onSelectIcToPlace={(icId) => {
+            setDeleteMode(false);
+            setPlacingType('custom_ic');
+            setPlacingCustomIcId(icId);
+          }}
+          onDeleteIc={(icId) => {
+            setCustomIcs((prev) => {
+              const next = { ...prev };
+              delete next[icId];
+              return next;
+            });
+            if (placingCustomIcId === icId) {
+              setPlacingType(null);
+              setPlacingCustomIcId(null);
+            }
+          }}
+          onClose={() => setShowIcPackager(false)}
+        />
+      )}
+
+      {showBlueprintModal &&
+        (level.engine === 'analog' || level.engine === 'digital') && (
+          <BlueprintShareModal
+            lang={lang}
+            engine={level.engine}
+            levelTitle={`${level.code} ${level.title[lang]}`}
+            analogComponents={analogComponents}
+            analogWires={analogWires}
+            digitalComponents={digitalComponents}
+            digitalWires={digitalWires}
+            customIcs={customIcs}
+            onImportBlueprint={handleImportBlueprint}
+            onClose={() => setShowBlueprintModal(false)}
+          />
+        )}
+
       {activeStoryId && getStoryScene(activeStoryId) && (
         <StoryCutsceneModal
           key={activeStoryId}
@@ -1951,7 +2596,7 @@ export default function GameShell({
           onExportSave={() => {
             try {
               const payload = JSON.stringify(
-                { version: 1, scores, academyMode, lang, seenStories },
+                { version: 1, scores, academyMode, lang, seenStories, customIcs },
                 null,
                 2
               );
@@ -1978,6 +2623,9 @@ export default function GameShell({
               if (typeof parsed.academyMode === 'boolean') setAcademyMode(parsed.academyMode);
               if (parsed.lang === 'en' || parsed.lang === 'zh') setLang(parsed.lang);
               if (Array.isArray(parsed.seenStories)) setSeenStories(parsed.seenStories);
+              if (parsed.customIcs && typeof parsed.customIcs === 'object') {
+                setCustomIcs(parsed.customIcs);
+              }
               return true;
             } catch {
               return false;

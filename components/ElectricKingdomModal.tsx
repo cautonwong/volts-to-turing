@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ELECTRIC_DISTRICTS,
   ELECTRIC_KINGDOM_CONCEPTS,
+  PLAY_MODE_META,
   TIER_META,
 } from '@/lib/data/electricKingdomCatalog';
 import {
@@ -16,6 +17,7 @@ import {
   DistrictId,
   Lang,
   LevelScoreRecord,
+  ParametricPlayMode,
 } from '@/lib/sim/types';
 import {
   CheckCircle2,
@@ -47,6 +49,7 @@ export function ElectricKingdomModal({
     currentLvl.districtId ?? 'p00_what_is_electricity'
   );
   const [tierFilter, setTierFilter] = useState<'all' | AcademicTier>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | ParametricPlayMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandAllHandcrafted, setExpandAllHandcrafted] = useState(false);
 
@@ -165,8 +168,8 @@ export function ElectricKingdomModal({
               </h2>
               <p className="text-xs text-[#94a3b8] truncate">
                 {lang === 'zh'
-                  ? '14 大电力街区 × 4 层学段独立选星（小学启蒙 / 初中探索 / 高中进阶 / 大学深造）+ 160 关手绘实验室'
-                  : '14 Districts × 4 Academic Star Tiers (Elem / Middle / High / Univ) + 160 Handcrafted Labs'}
+                  ? '160 关手绘硬核主线（电路/逻辑/CPU/名著）+ 840 关四模式互动实验站（直操 / 排障 / 盲测 / 双约束）'
+                  : '160 Handcrafted Campaign Stages + 840 4-Mode Interactive Labs (Direct / Fault / Blind / Dual)'}
               </p>
             </div>
           </div>
@@ -234,6 +237,45 @@ export function ElectricKingdomModal({
                       ? `${info.schoolZh} · ${info.zh}`
                       : `${info.schoolEn} · T${t}`}
                   </span>
+                </button>
+              );
+            })}
+
+            <div className="w-px h-4 bg-[#263747] mx-1 hidden md:block" />
+
+            {(
+              [
+                'all',
+                'direct_explore',
+                'fault_diagnosis',
+                'blind_probe',
+                'dual_constraint',
+              ] as const
+            ).map((m) => {
+              const active = modeFilter === m;
+              const label =
+                m === 'all'
+                  ? lang === 'zh'
+                    ? '全部玩法'
+                    : 'All Modes'
+                  : lang === 'zh'
+                    ? PLAY_MODE_META[m].shortZh
+                    : PLAY_MODE_META[m].shortEn;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  data-testid={`kingdom-mode-filter-${m}`}
+                  onClick={() => setModeFilter(m)}
+                  className={`px-2 py-1 text-[11px] font-semibold rounded border cursor-pointer transition-colors ${
+                    active
+                      ? m === 'all'
+                        ? 'bg-[#38bdf8] text-[#091118] border-[#38bdf8]'
+                        : `${PLAY_MODE_META[m].badgeCls} ring-1 ring-white/25`
+                      : 'bg-[#121c26] text-[#94a3b8] border-[#223242] hover:text-white'
+                  }`}
+                >
+                  {label}
                 </button>
               );
             })}
@@ -498,48 +540,62 @@ export function ElectricKingdomModal({
                           </p>
                         </div>
 
-                        {/* 4 Independent Clickable Academic Tier Stars */}
+                        {/* 4 Independent Clickable Academic Tier Stars with Play Mode Tags */}
                         <div className="grid grid-cols-2 gap-1.5 pt-1">
-                          {visibleTiers.map((t) => {
-                            const lvlId = concept.tierLevelIds[t];
-                            const info = TIER_META[t];
-                            const done = Boolean(scores[lvlId]?.completed);
-                            const isCurrent = currentLevelId === lvlId;
-                            return (
-                              <button
-                                key={t}
-                                type="button"
-                                data-testid={`kingdom-star-${lvlId}`}
-                                onClick={() => {
-                                  onSelectLevel(lvlId);
-                                  onClose();
-                                }}
-                                className={`flex items-center justify-between gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-all cursor-pointer ${
-                                  isCurrent
-                                    ? 'bg-[#2a3b4e] border-[#e0a84b] text-white'
-                                    : done
-                                      ? 'bg-[#0c2618] border-[#22c55e]/70 text-[#86efac]'
-                                      : `${info.badgeBg} ${info.border} ${info.badgeText} hover:brightness-125`
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-1 truncate">
-                                  <Star
-                                    className={`w-3 h-3 shrink-0 ${
-                                      done ? 'fill-[#fbbf24] text-[#fbbf24]' : ''
-                                    }`}
-                                  />
-                                  <span className="truncate">
-                                    {lang === 'zh'
-                                      ? `${info.schoolZh}${info.zh}`
-                                      : `T${t} ${info.en}`}
+                          {visibleTiers
+                            .filter(
+                              (t) =>
+                                modeFilter === 'all' ||
+                                concept.tierModes[t] === modeFilter
+                            )
+                            .map((t) => {
+                              const lvlId = concept.tierLevelIds[t];
+                              const info = TIER_META[t];
+                              const modeInfo = PLAY_MODE_META[concept.tierModes[t]];
+                              const done = Boolean(scores[lvlId]?.completed);
+                              const isCurrent = currentLevelId === lvlId;
+                              return (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  data-testid={`kingdom-star-${lvlId}`}
+                                  onClick={() => {
+                                    onSelectLevel(lvlId);
+                                    onClose();
+                                  }}
+                                  className={`flex items-center justify-between gap-1 px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-all cursor-pointer ${
+                                    isCurrent
+                                      ? 'bg-[#2a3b4e] border-[#e0a84b] text-white'
+                                      : done
+                                        ? 'bg-[#0c2618] border-[#22c55e]/70 text-[#86efac]'
+                                        : `${info.badgeBg} ${info.border} ${info.badgeText} hover:brightness-125`
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    <Star
+                                      className={`w-3 h-3 shrink-0 ${
+                                        done ? 'fill-[#fbbf24] text-[#fbbf24]' : ''
+                                      }`}
+                                    />
+                                    <span className="truncate">
+                                      {lang === 'zh'
+                                        ? `${info.schoolZh}`
+                                        : `T${t}`}
+                                    </span>
                                   </span>
-                                </span>
-                                {done && (
-                                  <CheckCircle2 className="w-3 h-3 text-[#4ade80] shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
+                                  <span className="inline-flex items-center gap-1 shrink-0">
+                                    <span className="text-[9px] font-mono opacity-85">
+                                      {lang === 'zh'
+                                        ? modeInfo.shortZh
+                                        : modeInfo.shortEn}
+                                    </span>
+                                    {done && (
+                                      <CheckCircle2 className="w-3 h-3 text-[#4ade80] shrink-0" />
+                                    )}
+                                  </span>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
                     );

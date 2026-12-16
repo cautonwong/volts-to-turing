@@ -32,6 +32,7 @@ import { evaluateParametricPhysics } from './parametricPhysics';
 import {
   AnalogComponent,
   CircuitWire,
+  CustomIcDef,
   DigitalComponent,
   GameLevel,
   MicroLabState,
@@ -70,6 +71,7 @@ export function verifyLevel(params: {
   analogTransientV?: Record<string, number>;
   digitalComponents?: DigitalComponent[];
   digitalWires?: CircuitWire[];
+  customIcs?: Record<string, CustomIcDef>;
   assemblyCode?: string;
 }): LevelVerificationOutcome {
   const { level } = params;
@@ -1444,7 +1446,7 @@ export function verifyLevel(params: {
     }
 
     const tt = obj.truthTable ?? [];
-    const res = verifyDigitalTruthTable(comps, wires, tt);
+    const res = verifyDigitalTruthTable(comps, wires, tt, params.customIcs);
     return {
       passed: res.passed,
       summaryZh: res.hasCycle

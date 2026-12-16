@@ -9,6 +9,7 @@ import {
   ParametricFormulaKind,
   ParametricLabSpec,
   ParametricLabState,
+  ParametricPlayMode,
 } from '../sim/types';
 
 /* ============================================================================
@@ -901,6 +902,67 @@ const RAW_CONCEPT_TABLE: Array<[DistrictId, string, string, ParametricFormulaKin
   ['p13_frontiers', '碳中和新型电力系统蓝图', 'Net-Zero Smart Grid', 'hv_transmission', '风光储特高压协同达成极致能效', 'Optimize net-zero grid flow'],
 ];
 
+export const PLAY_MODE_META: Record<
+  ParametricPlayMode,
+  {
+    shortZh: string;
+    shortEn: string;
+    titleZh: string;
+    titleEn: string;
+    badgeCls: string;
+  }
+> = {
+  direct_explore: {
+    shortZh: '直操',
+    shortEn: 'Direct',
+    titleZh: '装置直操',
+    titleEn: 'Direct Manipulation',
+    badgeCls: 'bg-[#0c2635] text-[#7dd3fc] border-[#38bdf8]/45',
+  },
+  fault_diagnosis: {
+    shortZh: '排障',
+    shortEn: 'Fault',
+    titleZh: '硬件排障',
+    titleEn: 'Fault Diagnosis',
+    badgeCls: 'bg-[#3b1214] text-[#fca5a5] border-[#ef4444]/55',
+  },
+  blind_probe: {
+    shortZh: '盲测',
+    shortEn: 'Blind',
+    titleZh: '盲测反推',
+    titleEn: 'Blind Probe',
+    badgeCls: 'bg-[#332208] text-[#fde68a] border-[#f59e0b]/55',
+  },
+  dual_constraint: {
+    shortZh: '双约束',
+    shortEn: 'Dual',
+    titleZh: '工程双约束',
+    titleEn: 'Dual Engineering',
+    badgeCls: 'bg-[#26123b] text-[#d8b4fe] border-[#a855f7]/55',
+  },
+};
+
+const FORMULA_FAULT_LABELS: Record<ParametricFormulaKind, BiText> = {
+  ohm_dc: { zh: '主保险丝熔断', en: 'Main Fuse Blown' },
+  capacitor_geo: { zh: '极板引线虚焊', en: 'Plate Lead Cold Joint' },
+  coulomb_force: { zh: '绝缘支柱漏电', en: 'Insulator Leakage' },
+  resistivity_wire: { zh: '接线柱氧化断路', en: 'Oxidized Terminal' },
+  electrochem_cell: { zh: '极片硫化高阻', en: 'Sulfated Electrode' },
+  faraday_emf: { zh: '电刷接触不良', en: 'Loose Commutator Brush' },
+  transformer_ac: { zh: '原边分接头脱扣', en: 'Primary Tap Open' },
+  motor_drive: { zh: '热继电器跳闸', en: 'Thermal Relay Tripped' },
+  hv_transmission: { zh: '隔离开关跳闸', en: 'HV Isolator Tripped' },
+  rlc_resonance: { zh: '谐振电容击穿保护', en: 'Tank Cap Breaker Open' },
+  buck_pwm: { zh: 'MOSFET 驱动锁死', en: 'Gate Driver Latched' },
+  solar_mppt: { zh: '旁路二极管跳脱', en: 'Bypass Diode Tripped' },
+  rc_transient: { zh: '泄放开关卡滞', en: 'Bleed Switch Jammed' },
+  opamp_gain: { zh: '反馈环路开路', en: 'Feedback Loop Open' },
+  nyquist_sample: { zh: '时钟锁相失锁', en: 'PLL Clock Unlocked' },
+  sensor_bridge: { zh: '桥臂激励电源断开', en: 'Bridge Excitation Cut' },
+  cmos_power: { zh: 'PMIC 过流关断', en: 'PMIC Overcurrent Cutoff' },
+  photon_quantum: { zh: '低温腔联锁断开', en: 'Cryo Interlock Open' },
+};
+
 const TIER_TOLERANCE: Record<AcademicTier, number> = {
   1: 0.18, // Elementary: generous ±18%
   2: 0.11, // Middle: ±11%
@@ -915,6 +977,7 @@ export interface ConceptRecord {
   phenomenon: BiText;
   formulaKind: ParametricFormulaKind;
   tierLevelIds: Record<AcademicTier, string>;
+  tierModes: Record<AcademicTier, ParametricPlayMode>;
 }
 
 function buildElectricKingdomData(): {
@@ -940,10 +1003,38 @@ function buildElectricKingdomData(): {
     const solutions = buildConceptSolutions(formulaKind, globalIdx + 1);
 
     const tierLevelIds = {} as Record<AcademicTier, string>;
+    const tierModes = {} as Record<AcademicTier, ParametricPlayMode>;
 
     ([1, 2, 3, 4] as AcademicTier[]).forEach((tier, tIdx) => {
-      const solState = solutions[tIdx];
-      let initState: ParametricLabState = { ...tpl.defaultInitial };
+      const playMode: ParametricPlayMode =
+        tier === 1
+          ? 'direct_explore'
+          : tier === 2
+            ? globalIdx % 2 === 0
+              ? 'fault_diagnosis'
+              : 'direct_explore'
+            : tier === 3
+              ? globalIdx % 2 === 0
+                ? 'blind_probe'
+                : 'fault_diagnosis'
+              : 'dual_constraint';
+      tierModes[tier] = playMode;
+
+      const blindControlKey: 'a' | 'b' | 'c' | undefined =
+        playMode === 'blind_probe'
+          ? (['a', 'b', 'c'] as const)[globalIdx % 3]
+          : undefined;
+      const faultLabel =
+        playMode === 'fault_diagnosis' ? FORMULA_FAULT_LABELS[formulaKind] : undefined;
+
+      const solState: ParametricLabState = {
+        ...solutions[tIdx],
+        ...(playMode === 'fault_diagnosis' ? { faultCleared: true } : {}),
+      };
+      let initState: ParametricLabState = {
+        ...tpl.defaultInitial,
+        ...(playMode === 'fault_diagnosis' ? { faultCleared: false } : {}),
+      };
 
       // Temporarily evaluate solution to derive exact SI target band
       const probeSpec: ParametricLabSpec = {
@@ -959,6 +1050,9 @@ function buildElectricKingdomData(): {
         secondaryLabel: tpl.secondaryLabel,
         secondaryUnit: tpl.secondaryUnit,
         accentHex: dMeta.accentHex,
+        playMode,
+        faultLabel,
+        blindControlKey,
       };
       const solEval = evaluateParametricPhysics(probeSpec, solState);
       const tol = TIER_TOLERANCE[tier];
@@ -1001,8 +1095,12 @@ function buildElectricKingdomData(): {
           { a: cA.max, b: cB.max, c: cC.min },
         ];
         for (const cand of altCandidates) {
-          if (!evaluateParametricPhysics(finalSpec, cand).passed) {
-            initState = cand;
+          const withFault: ParametricLabState = {
+            ...cand,
+            ...(playMode === 'fault_diagnosis' ? { faultCleared: false } : {}),
+          };
+          if (!evaluateParametricPhysics(finalSpec, withFault).passed) {
+            initState = withFault;
             break;
           }
         }
@@ -1013,22 +1111,26 @@ function buildElectricKingdomData(): {
       const tierInfo = TIER_META[tier];
 
       const taskZh =
-        tier === 1
-          ? `【小学启蒙 · 现象观察】${phenZh}！拖动下方滑块，让${tpl.primaryLabel.zh}落入绿色欢呼区（${targetMin}～${targetMax} ${tpl.primaryUnit}）！`
-          : tier === 2
-            ? `【初中探索 · 仪表实验】调节实验参数并观察万用表读数，使${tpl.primaryLabel.zh}稳定在 ${targetMin}～${targetMax} ${tpl.primaryUnit}！`
-            : tier === 3
-              ? `【高中进阶 · 定量计算】依据公式 ${tpl.formulaText} 精确计算参数，令${tpl.primaryLabel.zh}命中 ${targetMin}～${targetMax} ${tpl.primaryUnit}！`
-              : `【大学深造 · 工程建模】在满足${tpl.primaryLabel.zh} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit} 的同时，协同约束${tpl.secondaryLabel.zh} ∈ [${secondaryMin}, ${secondaryMax}] ${tpl.secondaryUnit}！`;
+        playMode === 'fault_diagnosis'
+          ? `【${tierInfo.schoolZh} · 硬件排障】装置突发「${faultLabel?.zh ?? '断路故障'}」！请先在画布点击闪烁故障点修复设备，再调节参数使${tpl.primaryLabel.zh}稳定在 ${targetMin}～${targetMax} ${tpl.primaryUnit}！`
+          : playMode === 'blind_probe'
+            ? `【${tierInfo.schoolZh} · 盲测反推】仪表刻度已被遮蔽（???）！请结合公式 ${tpl.formulaText} 与实时读数反推隐藏参数，令${tpl.primaryLabel.zh}命中 ${targetMin}～${targetMax} ${tpl.primaryUnit}！`
+            : tier === 1
+              ? `【小学启蒙 · 装置直操】${phenZh}！直接拖拽实验画布或滑块，让${tpl.primaryLabel.zh}落入绿色欢呼区（${targetMin}～${targetMax} ${tpl.primaryUnit}）！`
+              : tier === 2
+                ? `【初中探索 · 装置直操】在画布中直接拖拽或调节仪表，使${tpl.primaryLabel.zh}稳定在 ${targetMin}～${targetMax} ${tpl.primaryUnit}！`
+                : `【大学深造 · 工程双约束】在满足${tpl.primaryLabel.zh} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit} 的同时，协同约束${tpl.secondaryLabel.zh} ∈ [${secondaryMin}, ${secondaryMax}] ${tpl.secondaryUnit}！`;
 
       const taskEn =
-        tier === 1
-          ? `[Elementary] ${phenEn}! Move sliders so ${tpl.primaryLabel.en} lands in ${targetMin}–${targetMax} ${tpl.primaryUnit}!`
-          : tier === 2
-            ? `[Middle] Experiment and watch live meters to keep ${tpl.primaryLabel.en} in ${targetMin}–${targetMax} ${tpl.primaryUnit}.`
-            : tier === 3
-              ? `[High] Apply ${tpl.formulaText} to hit ${tpl.primaryLabel.en} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit}.`
-              : `[University] Jointly satisfy ${tpl.primaryLabel.en} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit} and ${tpl.secondaryLabel.en} ∈ [${secondaryMin}, ${secondaryMax}] ${tpl.secondaryUnit}.`;
+        playMode === 'fault_diagnosis'
+          ? `[${tierInfo.schoolEn} · Fault Diagnosis] "${faultLabel?.en ?? 'Hardware Fault'}" detected! Click the pulsing fault on the canvas to repair it, then tune ${tpl.primaryLabel.en} into ${targetMin}–${targetMax} ${tpl.primaryUnit}.`
+          : playMode === 'blind_probe'
+            ? `[${tierInfo.schoolEn} · Blind Probe] One knob readout is masked (???)! Use ${tpl.formulaText} and live meters to deduce it and hit ${tpl.primaryLabel.en} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit}.`
+            : tier === 1
+              ? `[Elementary · Direct Lab] ${phenEn}! Drag directly on the canvas or sliders so ${tpl.primaryLabel.en} lands in ${targetMin}–${targetMax} ${tpl.primaryUnit}!`
+              : tier === 2
+                ? `[Middle · Direct Lab] Drag the apparatus or tune controls to keep ${tpl.primaryLabel.en} in ${targetMin}–${targetMax} ${tpl.primaryUnit}.`
+                : `[University · Dual Constraint] Jointly satisfy ${tpl.primaryLabel.en} ∈ [${targetMin}, ${targetMax}] ${tpl.primaryUnit} and ${tpl.secondaryLabel.en} ∈ [${secondaryMin}, ${secondaryMax}] ${tpl.secondaryUnit}.`;
 
       levels.push({
         id,
@@ -1046,12 +1148,12 @@ function buildElectricKingdomData(): {
           en: `${nameEn} (${tierInfo.en})`,
         },
         subtitle: {
-          zh: `${dMeta.street.zh} · ${tierInfo.schoolZh}${tierInfo.zh} · 引导员：${dMeta.guideName.zh}`,
-          en: `${dMeta.street.en} · ${tierInfo.schoolEn} · Guide: ${dMeta.guideName.en}`,
+          zh: `${dMeta.street.zh} · ${PLAY_MODE_META[playMode].titleZh} · 引导员：${dMeta.guideName.zh}`,
+          en: `${dMeta.street.en} · ${PLAY_MODE_META[playMode].titleEn} · Guide: ${dMeta.guideName.en}`,
         },
         conceptTag: {
-          zh: `${dMeta.name.zh} · ${tierInfo.schoolZh}${tierInfo.zh}`,
-          en: `${dMeta.name.en} · ${tierInfo.schoolEn}`,
+          zh: `${dMeta.name.zh} · ${PLAY_MODE_META[playMode].titleZh}`,
+          en: `${dMeta.name.en} · ${PLAY_MODE_META[playMode].titleEn}`,
         },
         storyBrief: {
           zh: `【${dMeta.street.zh} · ${dMeta.guideName.zh}】欢迎来到「${nameZh}」实验站！点亮这颗${tierInfo.schoolZh}${tierInfo.zh}星，让电力之城的这一片街区恢复光明！`,
@@ -1097,6 +1199,7 @@ function buildElectricKingdomData(): {
       phenomenon: { zh: phenZh, en: phenEn },
       formulaKind,
       tierLevelIds,
+      tierModes,
     });
   });
 

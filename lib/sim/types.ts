@@ -55,6 +55,12 @@ export interface ParametricControlSpec {
   step: number;
 }
 
+export type ParametricPlayMode =
+  | 'direct_explore'
+  | 'fault_diagnosis'
+  | 'blind_probe'
+  | 'dual_constraint';
+
 export interface ParametricLabSpec {
   districtId: DistrictId;
   formulaKind: ParametricFormulaKind;
@@ -70,12 +76,16 @@ export interface ParametricLabSpec {
   secondaryMin?: number;
   secondaryMax?: number;
   accentHex: string;
+  playMode?: ParametricPlayMode;
+  faultLabel?: BiText;
+  blindControlKey?: 'a' | 'b' | 'c';
 }
 
 export interface ParametricLabState {
   a: number;
   b: number;
   c: number;
+  faultCleared?: boolean;
 }
 
 /* ===================== MICRO-PHYSICS (ENGINE Q) TYPES ===================== */
@@ -222,7 +232,21 @@ export type DigitalGateType =
   | 'mux'
   | 'half_adder'
   | 'const_high'
-  | 'const_low';
+  | 'const_low'
+  | 'custom_ic';
+
+export interface CustomIcDef {
+  id: string;
+  name: string;
+  color: string;
+  inputLabels: string[];
+  outputLabels: string[];
+  /** Key is bitstring of inputs e.g. "01", value is array of output bits */
+  truthTable: Record<string, Array<0 | 1>>;
+  gateCost: number;
+  delay: number;
+  createdAt: number;
+}
 
 export interface DigitalComponent {
   id: string;
@@ -232,6 +256,18 @@ export interface DigitalComponent {
   locked?: boolean;
   label?: string;
   value?: 0 | 1; // For in_bit or stored delay state
+  customIcId?: string;
+}
+
+export interface CircuitBlueprintPayload {
+  version: 1;
+  engine: 'analog' | 'digital';
+  name: string;
+  analogComponents?: AnalogComponent[];
+  analogWires?: CircuitWire[];
+  digitalComponents?: DigitalComponent[];
+  digitalWires?: CircuitWire[];
+  customIcs?: CustomIcDef[];
 }
 
 export interface DigitalSimResult {

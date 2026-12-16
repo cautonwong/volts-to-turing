@@ -6,6 +6,7 @@ import {
   AnalogComponentType,
   AnalogSimResult,
   CircuitWire,
+  CustomIcDef,
   DigitalComponent,
   DigitalGateType,
   DigitalSimResult,
@@ -13,7 +14,7 @@ import {
   EraTheme,
 } from '@/lib/sim/types';
 import { getAnalogPins, getRotatedPinOffset } from '@/lib/sim/mnaSolver';
-import { getAllDigitalPins } from '@/lib/sim/digitalSolver';
+import { getComponentDigitalPins } from '@/lib/sim/digitalSolver';
 import { soundFx } from '@/lib/sim/soundFx';
 
 const GRID = 36; // Base grid cell in world pixels
@@ -34,12 +35,17 @@ interface CircuitCanvasProps {
   digitalComponents: DigitalComponent[];
   digitalWires: CircuitWire[];
   digitalSim: DigitalSimResult | null;
+  customIcs?: Record<string, CustomIcDef>;
   selectedId: string | null;
+  selectedIds?: string[];
   placingType: AnalogComponentType | DigitalGateType | null;
+  placingCustomIcId?: string | null;
   deleteMode: boolean;
   onSelectComponent: (id: string | null) => void;
+  onSelectMultiple?: (ids: string[]) => void;
   onToggleInteractive: (id: string) => void;
   onMoveComponent: (id: string, gx: number, gy: number) => void;
+  onMoveMultiple?: (moves: Array<{ id: string; gx: number; gy: number }>) => void;
   onAddWire: (fromComp: string, fromPin: number, toComp: string, toPin: number) => void;
   onDeleteWire: (wireId: string) => void;
   onDeleteComponent: (compId: string) => void;
@@ -61,7 +67,8 @@ interface SmokeParticle {
 function getPinWorldPos(
   engine: EngineType,
   comp: AnalogComponent | DigitalComponent,
-  pinId: number
+  pinId: number,
+  customIcs?: Record<string, CustomIcDef>
 ): { x: number; y: number } {
   if (engine === 'analog') {
     const ac = comp as AnalogComponent;
@@ -71,7 +78,7 @@ function getPinWorldPos(
     return { x: (ac.x + off.dx) * GRID, y: (ac.y + off.dy) * GRID };
   }
   const dc = comp as DigitalComponent;
-  const pin = getAllDigitalPins(dc.type).find((p) => p.id === pinId);
+  const pin = getComponentDigitalPins(dc, customIcs).find((p) => p.id === pinId);
   if (!pin) return { x: dc.x * GRID, y: dc.y * GRID };
   return { x: (dc.x + pin.dx) * GRID, y: (dc.y + pin.dy) * GRID };
 }
@@ -106,7 +113,16 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
   // Ephemeral pointer interaction state (non-React for 60Hz crispness)
   const interactionRef = useRef<{
     wiringFrom: { compId: string; pinId: number; x: number; y: number } | null;
-    draggingComp: { compId: string; offsetX: number; offsetY: number; moved: boolean } | null;
+    draggingComp: {
+      compId: string;
+      offsetX: number;
+      offsetY: number;
+      startGx: number;
+      startGy: number;
+      groupStarts?: Array<{ id: string; x: number; y: number }>;
+      moved: boolean;
+    } | null;
+    marquee: { startX: number; startY: number; curX: number; curY: number } | null;
     mouseWorld: { x: number; y: number };
     hoveredWireId: string | null;
     hoveredPin: { compId: string; pinId: number } | null;
@@ -116,6 +132,7 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
   }>({
     wiringFrom: null,
     draggingComp: null,
+    marquee: null,
     mouseWorld: { x: 0, y: 0 },
     hoveredWireId: null,
     hoveredPin: null,
@@ -312,8 +329,8 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
         const c2 = compMap.get(w.toComp);
         if (!c1 || !c2) continue;
 
-        const pt1 = getPinWorldPos(p.engine, c1, w.fromPin);
-        const pt2 = getPinWorldPos(p.engine, c2, w.toPin);
+        const pt1 = getPinWorldPos(p.engine, c1, w.fromPin, p.customIcs);
+        const pt2 = getPinWorldPos(p.engine, c2, w.toPin, p.customIcs);
         const midX = (pt1.x + pt2.x) / 2;
 
         const isHovered = inter.hoveredWireId === w.id;
@@ -404,7 +421,8 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
           const cx = c.x * GRID;
           const cy = c.y * GRID;
           const res = p.analogSim?.components[c.id];
-          const isSelected = p.selectedId === c.id;
+          const isSelected =
+            p.selectedId === c.id || Boolean(p.selectedIds?.includes(c.id));
 
           if (res?.burnedOut || res?.overloaded) {
             if (Math.random() < 0.28) spawnSmoke(cx, cy);
@@ -971,8 +989,14 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
         for (const c of p.digitalComponents) {
           const cx = c.x * GRID;
           const cy = c.y * GRID;
-          const isSelected = p.selectedId === c.id;
-          const pins = getAllDigitalPins(c.type);
+          const isSelected =
+            p.selectedId === c.id || Boolean(p.selectedIds?.includes(c.id));
+          const pins = getComponentDigitalPins(c, p.customIcs);
+          const customIc =
+            c.type === 'custom_ic' && c.customIcId
+              ? p.customIcs?.[c.customIcId]
+              : undefined;
+          const isTallIc = Boolean(customIc && customIc.inputLabels.length >= 4);
 
           ctx.save();
           ctx.translate(cx, cy);
@@ -981,7 +1005,8 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
             ctx.strokeStyle = '#38bdf8';
             ctx.lineWidth = 2;
             ctx.setLineDash([4, 3]);
-            ctx.strokeRect(-GRID * 1.8, -GRID * 1.3, GRID * 3.6, GRID * 2.6);
+            const selH = isTallIc ? GRID * 4.4 : GRID * 2.6;
+            ctx.strokeRect(-GRID * 1.85, -selH / 2, GRID * 3.7, selH);
             ctx.setLineDash([]);
           }
 
@@ -993,7 +1018,13 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
             const py = pin.dy * GRID;
             ctx.beginPath();
             ctx.moveTo(px, py);
-            if (pin.dx !== 0 && pin.dy !== 0) {
+            if (c.type === 'custom_ic') {
+              const bodyEdgeX = pin.dx < 0 ? -42 : 42;
+              const innerY = Math.max(-52, Math.min(52, pin.dy * 24));
+              ctx.lineTo(bodyEdgeX - Math.sign(pin.dx) * 10, py);
+              ctx.lineTo(bodyEdgeX - Math.sign(pin.dx) * 10, innerY);
+              ctx.lineTo(bodyEdgeX, innerY);
+            } else if (pin.dx !== 0 && pin.dy !== 0) {
               const bodyEdgeX = pin.dx < 0 ? -34 : 34;
               const innerY = Math.sign(pin.dy) * 16;
               ctx.lineTo(bodyEdgeX - Math.sign(pin.dx) * 12, py);
@@ -1057,6 +1088,47 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
             ctx.fillStyle = '#cbd5e1';
             ctx.font = '600 11px monospace';
             ctx.fillText(c.label ?? 'OUT', 0, 38);
+          } else if (c.type === 'custom_ic') {
+            // Packaged User Custom IC Chip DIP silhouette
+            const icAccent = customIc?.color ?? '#38bdf8';
+            const bodyW = 84;
+            const bodyH = isTallIc ? 112 : 66;
+            const anyHigh = pins.some(
+              (pn) => pn.dir === 'out' && (p.digitalSim?.pinValues[`${c.id}:${pn.id}`] ?? 0) === 1
+            );
+
+            ctx.fillStyle = '#0e1722';
+            ctx.strokeStyle = anyHigh ? '#4ade80' : icAccent;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.roundRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            // Silicon color header bar + DIP pin-1 dot
+            ctx.fillStyle = icAccent;
+            ctx.fillRect(-bodyW / 2 + 2, -bodyH / 2 + 2, bodyW - 4, 8);
+            ctx.fillStyle = '#0b1118';
+            ctx.beginPath();
+            ctx.arc(-bodyW / 2 + 10, -bodyH / 2 + 6, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 11px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText((customIc?.name ?? c.label ?? 'IC').slice(0, 10), 0, 3);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '9px monospace';
+            ctx.fillText('CUSTOM IC', 0, 16);
+
+            // Micro pin labels on left/right edges
+            ctx.font = '8.5px monospace';
+            for (const pn of pins) {
+              ctx.textAlign = pn.dir === 'in' ? 'left' : 'right';
+              ctx.fillStyle = pn.dir === 'in' ? '#94a3b8' : '#7dd3fc';
+              const ly = Math.max(-bodyH / 2 + 20, Math.min(bodyH / 2 - 8, pn.dy * 24 + 3));
+              ctx.fillText(pn.label, pn.dir === 'in' ? -bodyW / 2 + 5 : bodyW / 2 - 5, ly);
+            }
           } else {
             // IC Logic Gate body
             const outPin = pins.find((pn) => pn.dir === 'out');
@@ -1109,7 +1181,7 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
 
           // Render digital pins
           for (const pin of pins) {
-            const pt = getPinWorldPos('digital', c, pin.id);
+            const pt = getPinWorldPos('digital', c, pin.id, p.customIcs);
             const isHot =
               inter.hoveredPin?.compId === c.id && inter.hoveredPin?.pinId === pin.id;
             const val = p.digitalSim?.pinValues[`${c.id}:${pin.id}`] ?? 0;
@@ -1125,7 +1197,21 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
         }
       }
 
-      /* ---------- 4. RUBBER-BAND WIRE PREVIEW & PLACEMENT GHOST ---------- */
+      /* ---------- 4. RUBBER-BAND WIRE PREVIEW, MARQUEE BOX & PLACEMENT GHOST ---------- */
+      if (inter.marquee) {
+        const mx = Math.min(inter.marquee.startX, inter.marquee.curX);
+        const my = Math.min(inter.marquee.startY, inter.marquee.curY);
+        const mw = Math.abs(inter.marquee.curX - inter.marquee.startX);
+        const mh = Math.abs(inter.marquee.curY - inter.marquee.startY);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 3]);
+        ctx.fillRect(mx, my, mw, mh);
+        ctx.strokeRect(mx, my, mw, mh);
+        ctx.setLineDash([]);
+      }
+
       if (inter.wiringFrom) {
         const from = inter.wiringFrom;
         const to = inter.mouseWorld;
@@ -1145,17 +1231,21 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       if (p.placingType) {
         const gx = Math.round(inter.mouseWorld.x / GRID);
         const gy = Math.round(inter.mouseWorld.y / GRID);
+        const ghostLabel =
+          p.placingType === 'custom_ic' && p.placingCustomIcId && p.customIcs?.[p.placingCustomIcId]
+            ? p.customIcs[p.placingCustomIcId].name
+            : p.placingType.toUpperCase();
         ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.roundRect(gx * GRID - 32, gy * GRID - 22, 64, 44, 6);
+        ctx.roundRect(gx * GRID - 38, gy * GRID - 24, 76, 48, 6);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#38bdf8';
         ctx.font = 'bold 11px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`+ ${p.placingType.toUpperCase()}`, gx * GRID, gy * GRID + 4);
+        ctx.fillText(`+ ${ghostLabel}`, gx * GRID, gy * GRID + 4);
       }
 
       /* ---------- 5. BURNOUT SMOKE PARTICLES ---------- */
@@ -1205,9 +1295,9 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       const pins =
         p.engine === 'analog'
           ? getAnalogPins((c as AnalogComponent).type)
-          : getAllDigitalPins((c as DigitalComponent).type);
+          : getComponentDigitalPins(c as DigitalComponent, p.customIcs);
       for (const pn of pins) {
-        const pt = getPinWorldPos(p.engine, c, pn.id);
+        const pt = getPinWorldPos(p.engine, c, pn.id, p.customIcs);
         const d = Math.hypot(wx - pt.x, wy - pt.y);
         if (d <= 16 && (!best || d < best.dist)) {
           best = { compId: c.id, pinId: pn.id, x: pt.x, y: pt.y, dist: d };
@@ -1224,7 +1314,8 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       const c = comps[i];
       const cx = c.x * GRID;
       const cy = c.y * GRID;
-      if (Math.abs(wx - cx) <= 44 && Math.abs(wy - cy) <= 34) {
+      const hitY = c.type === 'custom_ic' ? 54 : 34;
+      if (Math.abs(wx - cx) <= 46 && Math.abs(wy - cy) <= hitY) {
         return c;
       }
     }
@@ -1242,8 +1333,8 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       const c1 = map.get(w.fromComp);
       const c2 = map.get(w.toComp);
       if (!c1 || !c2) continue;
-      const p1 = getPinWorldPos(p.engine, c1, w.fromPin);
-      const p2 = getPinWorldPos(p.engine, c2, w.toPin);
+      const p1 = getPinWorldPos(p.engine, c1, w.fromPin, p.customIcs);
+      const p2 = getPinWorldPos(p.engine, c2, w.toPin, p.customIcs);
       const midX = (p1.x + p2.x) / 2;
       const d = Math.min(
         distToSegment(wx, wy, p1.x, p1.y, midX, p1.y),
@@ -1261,11 +1352,31 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
     inter.mouseWorld = w;
 
     const p = stateRef.current;
+    if (inter.marquee) {
+      inter.marquee.curX = w.x;
+      inter.marquee.curY = w.y;
+      return;
+    }
+
     if (inter.draggingComp) {
       const gx = Math.max(2, Math.min(21, Math.round((w.x - inter.draggingComp.offsetX) / GRID)));
       const gy = Math.max(2, Math.min(12, Math.round((w.y - inter.draggingComp.offsetY) / GRID)));
-      inter.draggingComp.moved = true;
-      p.onMoveComponent(inter.draggingComp.compId, gx, gy);
+      if (gx !== inter.draggingComp.startGx || gy !== inter.draggingComp.startGy) {
+        inter.draggingComp.moved = true;
+      }
+      if (inter.draggingComp.groupStarts && inter.draggingComp.groupStarts.length > 1 && p.onMoveMultiple) {
+        const dx = gx - inter.draggingComp.startGx;
+        const dy = gy - inter.draggingComp.startGy;
+        p.onMoveMultiple(
+          inter.draggingComp.groupStarts.map((item) => ({
+            id: item.id,
+            gx: Math.max(2, Math.min(21, item.x + dx)),
+            gy: Math.max(2, Math.min(12, item.y + dy)),
+          }))
+        );
+      } else {
+        p.onMoveComponent(inter.draggingComp.compId, gx, gy);
+      }
       return;
     }
 
@@ -1353,15 +1464,27 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       return;
     }
 
-    // Check component hit -> select / drag / toggle
+    // Check component hit -> select / drag (supports multi-select rigid drag) / toggle
     const comp = findCompAt(w.x, w.y);
     if (comp) {
-      p.onSelectComponent(comp.id);
+      const inGroup = Boolean(p.selectedIds && p.selectedIds.length > 1 && p.selectedIds.includes(comp.id));
+      if (!inGroup) {
+        p.onSelectComponent(comp.id);
+      }
       if (!comp.locked) {
+        const comps = p.engine === 'analog' ? p.analogComponents : p.digitalComponents;
+        const groupStarts = inGroup
+          ? comps
+              .filter((c) => p.selectedIds?.includes(c.id) && !c.locked)
+              .map((c) => ({ id: c.id, x: c.x, y: c.y }))
+          : undefined;
         inter.draggingComp = {
           compId: comp.id,
           offsetX: w.x - comp.x * GRID,
           offsetY: w.y - comp.y * GRID,
+          startGx: comp.x,
+          startGy: comp.y,
+          groupStarts,
           moved: false,
         };
       } else {
@@ -1371,13 +1494,39 @@ export default function CircuitCanvas(props: CircuitCanvasProps) {
       return;
     }
 
+    // Empty canvas drag starts CAD Marquee Box Selection
     p.onSelectComponent(null);
+    inter.marquee = { startX: w.x, startY: w.y, curX: w.x, curY: w.y };
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const w = toWorld(e.clientX, e.clientY);
     const inter = interactionRef.current;
     const p = stateRef.current;
+
+    if (inter.marquee) {
+      const m = inter.marquee;
+      inter.marquee = null;
+      const minX = Math.min(m.startX, m.curX);
+      const maxX = Math.max(m.startX, m.curX);
+      const minY = Math.min(m.startY, m.curY);
+      const maxY = Math.max(m.startY, m.curY);
+      if (maxX - minX > 10 || maxY - minY > 10) {
+        const comps = p.engine === 'analog' ? p.analogComponents : p.digitalComponents;
+        const hitIds = comps
+          .filter((c) => {
+            const cx = c.x * GRID;
+            const cy = c.y * GRID;
+            return cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
+          })
+          .map((c) => c.id);
+        if (hitIds.length > 0 && p.onSelectMultiple) {
+          p.onSelectMultiple(hitIds);
+          soundFx.playCadSnap();
+        }
+      }
+      return;
+    }
 
     if (inter.wiringFrom) {
       const targetPin = findPinAt(w.x, w.y);

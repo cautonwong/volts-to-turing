@@ -1,15 +1,25 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { TIER_META } from '@/lib/data/electricKingdomCatalog';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PLAY_MODE_META, TIER_META } from '@/lib/data/electricKingdomCatalog';
 import { evaluateParametricPhysics } from '@/lib/sim/parametricPhysics';
+import { soundFx } from '@/lib/sim/soundFx';
 import {
   AcademicTier,
   Lang,
   ParametricLabSpec,
   ParametricLabState,
 } from '@/lib/sim/types';
-import { AlertTriangle, CheckCircle2, Eye, Sparkles, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Hand,
+  Sparkles,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 
 interface ParametricLabCanvasProps {
   spec: ParametricLabSpec;
@@ -45,6 +55,7 @@ export default function ParametricLabCanvas({
 }: ParametricLabCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showFormulaT1, setShowFormulaT1] = useState(false);
+  const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
 
   const evalRes = useMemo(
     () => evaluateParametricPhysics(spec, state),
@@ -63,6 +74,99 @@ export default function ParametricLabCanvas({
     evalRef.current = evalRes;
     accentRef.current = accentHex;
   }, [state, spec, evalRes, accentHex]);
+
+  const handleRepairFault = useCallback(() => {
+    soundFx.playFaultRepair();
+    onChange({ ...stateRef.current, faultCleared: true });
+  }, [onChange]);
+
+  const applyCanvasDirectInteraction = useCallback(
+    (clientX: number, clientY: number, isInitialClick: boolean) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const w = Math.max(1, rect.width);
+      const h = Math.max(1, rect.height);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const curState = stateRef.current;
+      const sp = specRef.current;
+      const ev = evalRef.current;
+
+      // 1. Clicking directly on the pulsing hardware fault node repairs it immediately!
+      if (ev.faultActive && isInitialClick) {
+        const fx = cx;
+        const fy = cy;
+        if (Math.hypot(x - fx, y - fy) <= 64) {
+          handleRepairFault();
+          return;
+        }
+      }
+
+      // Snap helper for any control key
+      const setControlFrac = (key: 'a' | 'b' | 'c', frac: number) => {
+        const ctrl = sp.controls.find((c) => c.key === key);
+        if (!ctrl) return;
+        const clamped = Math.max(0, Math.min(1, frac));
+        const raw = ctrl.min + clamped * (ctrl.max - ctrl.min);
+        const steps = Math.round((raw - ctrl.min) / ctrl.step);
+        const snapped = Number(
+          Math.max(ctrl.min, Math.min(ctrl.max, ctrl.min + steps * ctrl.step)).toFixed(3)
+        );
+        if (snapped !== curState[key]) {
+          onChange({ ...curState, [key]: snapped });
+        }
+      };
+
+      const kind = sp.formulaKind;
+      if (kind === 'coulomb_force') {
+        // Drag distance from center adjusts charge separation r (control c)
+        const maxHalf = Math.min(w * 0.34, 240);
+        const frac = Math.min(1, Math.max(0, Math.abs(x - cx) / maxHalf));
+        setControlFrac('c', frac);
+      } else if (kind === 'capacitor_geo') {
+        // Drag vertically adjusts plate gap d (b), horizontally adjusts area A (a)
+        const gapFrac = Math.min(1, Math.max(0, Math.abs(y - cy) / Math.min(h * 0.32, 110)));
+        const areaFrac = Math.min(1, Math.max(0, Math.abs(x - cx) / Math.min(w * 0.34, 220)));
+        const ctrlA = sp.controls[0];
+        const ctrlB = sp.controls[1];
+        const snapVal = (ctrl: typeof ctrlA, f: number) => {
+          const r = ctrl.min + f * (ctrl.max - ctrl.min);
+          const st = Math.round((r - ctrl.min) / ctrl.step);
+          return Number(Math.max(ctrl.min, Math.min(ctrl.max, ctrl.min + st * ctrl.step)).toFixed(3));
+        };
+        onChange({
+          ...curState,
+          a: snapVal(ctrlA, areaFrac),
+          b: snapVal(ctrlB, gapFrac),
+        });
+      } else if (kind === 'rlc_resonance' || kind === 'rc_transient') {
+        const plotW = Math.min(w * 0.78, 560);
+        const px0 = cx - plotW / 2;
+        setControlFrac('c', (x - px0) / plotW);
+      } else if (kind === 'solar_mppt' || kind === 'buck_pwm') {
+        const plotW = Math.min(w * 0.78, 560);
+        const px0 = cx - plotW / 2;
+        setControlFrac('b', (x - px0) / plotW);
+      } else if (kind === 'photon_quantum') {
+        // Left-to-right along rainbow spectrum maps violet (high eV) -> red (low eV)
+        const barW = Math.min(w * 0.72, 460);
+        const barX = cx - barW / 2;
+        const nmFrac = Math.max(0, Math.min(1, (x - barX) / barW));
+        setControlFrac('a', 1 - nmFrac);
+      } else if (kind === 'hv_transmission') {
+        const spanW = Math.min(w * 0.64, 460);
+        setControlFrac('b', (x - (cx - spanW / 2)) / spanW);
+      } else {
+        // Universal horizontal drag tunes primary physical knob A
+        const spanW = Math.min(w * 0.66, 480);
+        setControlFrac('a', (x - (cx - spanW / 2)) / spanW);
+      }
+    },
+    [handleRepairFault, onChange]
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -921,6 +1025,73 @@ export default function ParametricLabCanvas({
         ctx.fillText(ev.secondaryText, cx, cy + 24);
       }
 
+      // 3. Hardware Fault Diagnosis Interactive Overlay (drawn directly on apparatus)
+      if (ev.faultActive) {
+        const pulse = 0.65 + 0.35 * Math.sin(t * 7);
+        ctx.save();
+        // Dark warning halo
+        const fGrad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 74);
+        fGrad.addColorStop(0, `rgba(239, 68, 68, ${0.42 * pulse})`);
+        fGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 74, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Opaque shield card behind fault node so underlying apparatus readouts never collide
+        const cardW = 248;
+        const cardH = 116;
+        const cardX = cx - cardW / 2;
+        const cardY = cy - cardH / 2 + 8;
+        ctx.fillStyle = 'rgba(18, 9, 13, 0.96)';
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + 0.35 * pulse})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        // Spark arcs radiating from fault breaker
+        const badgeY = cy - 4;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        for (let sIdx = 0; sIdx < 6; sIdx++) {
+          const ang = (sIdx / 6) * Math.PI * 2 + t * 2.2;
+          const rIn = 24;
+          const rMid = 34 + Math.sin(t * 14 + sIdx) * 4;
+          const rOut = 44 + Math.cos(t * 11 + sIdx) * 5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * rIn, badgeY + Math.sin(ang) * rIn);
+          ctx.lineTo(cx + Math.cos(ang + 0.14) * rMid, badgeY + Math.sin(ang + 0.14) * rMid);
+          ctx.lineTo(cx + Math.cos(ang - 0.08) * rOut, badgeY + Math.sin(ang - 0.08) * rOut);
+          ctx.stroke();
+        }
+
+        // Clickable Fault Node Badge
+        ctx.fillStyle = '#450a0a';
+        ctx.strokeStyle = `rgba(248, 113, 113, ${pulse})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, badgeY, 27, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('⚡ FAULT', cx, badgeY + 4);
+        ctx.fillStyle = '#fecaca';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(
+          lang === 'zh'
+            ? `点击修复：${sp.faultLabel?.zh ?? '硬件故障'}`
+            : `Click to Repair: ${sp.faultLabel?.en ?? 'Fault'}`,
+          cx,
+          badgeY + 48
+        );
+        ctx.restore();
+      }
+
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
@@ -929,6 +1100,8 @@ export default function ParametricLabCanvas({
   }, [lang]);
 
   const tierInfo = TIER_META[tier];
+  const playMode = spec.playMode ?? 'direct_explore';
+  const modeMeta = PLAY_MODE_META[playMode];
 
   // Visual target meter gauge mapping primaryValue against [targetMin, targetMax]
   const meterSpanMin = Math.min(spec.targetMin * 0.4, 0);
@@ -951,7 +1124,7 @@ export default function ParametricLabCanvas({
     >
       {/* ==================== TOP SI TELEMETRY & TARGET BAND STRIP ==================== */}
       <div className="shrink-0 px-4 py-2.5 bg-[#0f1821] border-b border-[#223242] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <span
             className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${tierInfo.badgeBg} ${tierInfo.badgeText} ${tierInfo.border}`}
           >
@@ -960,8 +1133,15 @@ export default function ParametricLabCanvas({
               : `${tierInfo.schoolEn} · T${tier}`}
           </span>
 
+          <span
+            data-testid="parametric-play-mode-badge"
+            className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${modeMeta.badgeCls}`}
+          >
+            {lang === 'zh' ? modeMeta.titleZh : modeMeta.titleEn}
+          </span>
+
           {districtStreet && (
-            <span className="hidden sm:inline text-xs font-medium text-[#94a3b8] whitespace-nowrap">
+            <span className="hidden lg:inline text-xs font-medium text-[#94a3b8] whitespace-nowrap">
               {districtStreet}
             </span>
           )}
@@ -977,7 +1157,7 @@ export default function ParametricLabCanvas({
               <span>{lang === 'zh' ? '查看背后公式' : 'Peek Formula'}</span>
             </button>
           ) : (
-            <code className="px-2 py-0.5 text-[11px] font-mono text-[#e0a84b] bg-[#16222e] border border-[#2a3c4e] rounded truncate max-w-[380px]">
+            <code className="px-2 py-0.5 text-[11px] font-mono text-[#e0a84b] bg-[#16222e] border border-[#2a3c4e] rounded truncate max-w-[340px]">
               {spec.formulaText}
             </code>
           )}
@@ -987,7 +1167,7 @@ export default function ParametricLabCanvas({
         <div className="flex items-center gap-2.5">
           <div
             className={`px-3 py-1 rounded border font-mono text-xs tabular-nums flex items-center gap-2 ${
-              evalRes.safetyTripped
+              evalRes.faultActive || evalRes.safetyTripped
                 ? 'bg-[#450a0a] border-[#ef4444] text-[#fecaca]'
                 : evalRes.primaryInBand
                   ? 'bg-[#0b2a19] border-[#22c55e] text-[#86efac]'
@@ -1027,12 +1207,29 @@ export default function ParametricLabCanvas({
         </div>
       </div>
 
-      {/* ==================== LIVE 60FPS PHYSICS STAGE ==================== */}
+      {/* ==================== LIVE 60FPS INTERACTIVE PHYSICS STAGE ==================== */}
       <div className="flex-1 relative min-h-0">
         <canvas
           ref={canvasRef}
           data-testid="parametric-physics-canvas"
-          className="w-full h-full block"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setIsDraggingCanvas(true);
+            applyCanvasDirectInteraction(e.clientX, e.clientY, true);
+          }}
+          onPointerMove={(e) => {
+            if (!isDraggingCanvas) return;
+            applyCanvasDirectInteraction(e.clientX, e.clientY, false);
+          }}
+          onPointerUp={() => setIsDraggingCanvas(false)}
+          onPointerCancel={() => setIsDraggingCanvas(false)}
+          className={`w-full h-full block touch-none ${
+            evalRes.faultActive
+              ? 'cursor-pointer'
+              : isDraggingCanvas
+                ? 'cursor-grabbing'
+                : 'cursor-grab'
+          }`}
         />
 
         {/* Floating Target Gauge Ribbon */}
@@ -1040,14 +1237,26 @@ export default function ParametricLabCanvas({
           <div className="w-64 sm:w-80 bg-[#0b131b]/90 border border-[#243647] rounded-md px-3 py-2 shadow-lg">
             <div className="flex items-center justify-between text-[10px] font-mono text-[#94a3b8] mb-1">
               <span>{lang === 'zh' ? '目标欢呼区' : 'Target Zone'}</span>
-              <span className={evalRes.passed ? 'text-[#4ade80] font-bold' : 'text-[#fbbf24]'}>
-                {evalRes.passed
+              <span
+                className={
+                  evalRes.faultActive
+                    ? 'text-[#f87171] font-bold'
+                    : evalRes.passed
+                      ? 'text-[#4ade80] font-bold'
+                      : 'text-[#fbbf24]'
+                }
+              >
+                {evalRes.faultActive
                   ? lang === 'zh'
-                    ? '● 达标可验证'
-                    : '● Ready to Verify'
-                  : lang === 'zh'
-                    ? '○ 调节中'
-                    : '○ Tuning'}
+                    ? '✕ 硬件故障阻断'
+                    : '✕ Fault Active'
+                  : evalRes.passed
+                    ? lang === 'zh'
+                      ? '● 达标可验证'
+                      : '● Ready to Verify'
+                    : lang === 'zh'
+                      ? '○ 调节中'
+                      : '○ Tuning'}
               </span>
             </div>
             <div className="relative h-2.5 rounded bg-[#182431] overflow-hidden">
@@ -1062,7 +1271,21 @@ export default function ParametricLabCanvas({
             </div>
           </div>
 
-          {evalRes.safetyTripped ? (
+          {evalRes.faultActive ? (
+            <button
+              type="button"
+              data-testid="parametric-fault-repair"
+              onClick={handleRepairFault}
+              className="pointer-events-auto px-3.5 py-2 rounded-md bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171] text-xs font-bold text-[#fef2f2] flex items-center gap-2 shadow-lg cursor-pointer animate-pulse"
+            >
+              <Wrench className="w-4 h-4 text-[#fde047] shrink-0" />
+              <span>
+                {lang === 'zh'
+                  ? `修复故障：${spec.faultLabel?.zh ?? '断路器跳闸'}`
+                  : `Repair Fault: ${spec.faultLabel?.en ?? 'Breaker Tripped'}`}
+              </span>
+            </button>
+          ) : evalRes.safetyTripped ? (
             <div className="px-3 py-1.5 rounded-md bg-[#7f1d1d]/95 border border-[#ef4444] text-xs font-semibold text-[#fee2e2] flex items-center gap-1.5 shadow-lg">
               <AlertTriangle className="w-4 h-4 text-[#fca5a5] shrink-0" />
               <span>{lang === 'zh' ? evalRes.safetyReasonZh : evalRes.safetyReasonEn}</span>
@@ -1078,6 +1301,20 @@ export default function ParametricLabCanvas({
             </div>
           ) : null}
         </div>
+
+        {/* Direct Canvas Manipulation Cue */}
+        <div className="pointer-events-none absolute bottom-2.5 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0c1620]/85 border border-[#223548] text-[10px] text-[#94a3b8]">
+          <Hand className="w-3 h-3 text-[#38bdf8]" />
+          <span>
+            {evalRes.faultActive
+              ? lang === 'zh'
+                ? '点击画布中央闪烁故障点或右上按钮立即修复'
+                : 'Click the sparking fault node on canvas to repair'
+              : lang === 'zh'
+                ? '支持直接在画布上拖拽装置/曲线实时调节'
+                : 'Drag directly on the apparatus or curve to tune live'}
+          </span>
+        </div>
       </div>
 
       {/* ==================== BOTTOM 3-AXIS PRECISION CONTROL DECK ==================== */}
@@ -1087,14 +1324,22 @@ export default function ParametricLabCanvas({
           {spec.controls.map((ctrl, idx) => {
             const key = sliderKeys[idx];
             const val = state[key];
+            const isMasked =
+              playMode === 'blind_probe' && spec.blindControlKey === key;
             return (
               <label
                 key={ctrl.key}
-                className="flex flex-col gap-1.5 px-3 py-2 rounded-lg bg-[#0c141c] border border-[#203040]"
+                className={`flex flex-col gap-1.5 px-3 py-2 rounded-lg border ${
+                  isMasked
+                    ? 'bg-[#1c1608] border-[#f59e0b]/60'
+                    : 'bg-[#0c141c] border-[#203040]'
+                }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[#cbd5e1] truncate flex items-center gap-1.5">
-                    {idx === 0 ? (
+                    {isMasked ? (
+                      <EyeOff className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+                    ) : idx === 0 ? (
                       <Zap className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
                     ) : idx === 1 ? (
                       <Sparkles className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
@@ -1103,12 +1348,21 @@ export default function ParametricLabCanvas({
                     )}
                     <span className="truncate">{ctrl.label[lang]}</span>
                   </span>
-                  <span className="font-mono font-bold tabular-nums text-[#faf6ee] shrink-0">
-                    {Number.isInteger(ctrl.step) ? val.toFixed(0) : val.toFixed(1)}{' '}
-                    <span className="text-[10px] font-normal text-[#94a3b8]">
-                      {ctrl.unit}
+                  {isMasked ? (
+                    <span
+                      data-testid="blind-probe-masked"
+                      className="font-mono font-bold text-[#fde68a] bg-[#451a03] border border-[#f59e0b]/50 px-1.5 py-0.5 rounded text-[10px] shrink-0"
+                    >
+                      ??? {ctrl.unit}
                     </span>
-                  </span>
+                  ) : (
+                    <span className="font-mono font-bold tabular-nums text-[#faf6ee] shrink-0">
+                      {Number.isInteger(ctrl.step) ? val.toFixed(0) : val.toFixed(1)}{' '}
+                      <span className="text-[10px] font-normal text-[#94a3b8]">
+                        {ctrl.unit}
+                      </span>
+                    </span>
+                  )}
                 </div>
                 <input
                   type="range"
@@ -1121,14 +1375,18 @@ export default function ParametricLabCanvas({
                     const nextVal = Number(e.target.value);
                     onChange({ ...state, [key]: nextVal });
                   }}
-                  className="w-full accent-[#e0a84b] cursor-pointer h-1.5"
+                  className={`w-full cursor-pointer h-1.5 ${
+                    isMasked ? 'accent-[#f59e0b]' : 'accent-[#e0a84b]'
+                  }`}
                 />
                 <div className="flex items-center justify-between text-[10px] font-mono text-[#64748b] tabular-nums">
+                  <span>{isMasked ? '???' : `${ctrl.min} ${ctrl.unit}`}</span>
                   <span>
-                    {ctrl.min} {ctrl.unit}
-                  </span>
-                  <span>
-                    {ctrl.max} {ctrl.unit}
+                    {isMasked
+                      ? lang === 'zh'
+                        ? '盲测反推'
+                        : 'Blind Probe'
+                      : `${ctrl.max} ${ctrl.unit}`}
                   </span>
                 </div>
               </label>

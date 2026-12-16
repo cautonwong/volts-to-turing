@@ -128,6 +128,80 @@ class SoundEngine {
       // Ignore audio scheduling errors in restricted iframes
     }
   }
+
+  public playChipPackage() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    try {
+      const freqs = [440, 659.25, 880, 1318.5];
+      freqs.forEach((freq, i) => {
+        const now = ctx.currentTime + i * 0.055;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      });
+    } catch {
+      // Ignore audio scheduling errors
+    }
+  }
+
+  public playCadSnap() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(920, now);
+      osc.frequency.exponentialRampToValueAtTime(360, now + 0.025);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.035);
+    } catch {
+      // Ignore audio scheduling errors
+    }
+  }
+
+  public playFaultRepair() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      // Mechanical breaker clack
+      const osc1 = ctx.createOscillator();
+      const g1 = ctx.createGain();
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(240, now);
+      osc1.frequency.exponentialRampToValueAtTime(85, now + 0.06);
+      g1.gain.setValueAtTime(0.14, now);
+      g1.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      osc1.connect(g1).connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.08);
+      // Power-restored confirmation chime
+      const osc2 = ctx.createOscillator();
+      const g2 = ctx.createGain();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(587.33, now + 0.06);
+      osc2.frequency.exponentialRampToValueAtTime(880, now + 0.16);
+      g2.gain.setValueAtTime(0.11, now + 0.06);
+      g2.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc2.connect(g2).connect(ctx.destination);
+      osc2.start(now + 0.06);
+      osc2.stop(now + 0.26);
+    } catch {
+      // Ignore audio scheduling errors
+    }
+  }
 }
 
 export const soundFx = new SoundEngine();

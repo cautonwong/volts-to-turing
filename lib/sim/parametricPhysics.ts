@@ -16,6 +16,7 @@ export interface ParametricEvalResult {
   primaryInBand: boolean;
   secondaryInBand: boolean;
   safetyTripped: boolean;
+  faultActive: boolean;
   safetyReasonZh?: string;
   safetyReasonEn?: string;
   summaryZh: string;
@@ -267,7 +268,10 @@ export function evaluateParametricPhysics(
     ((spec.secondaryMin === undefined || secondaryValue >= spec.secondaryMin) &&
       (spec.secondaryMax === undefined || secondaryValue <= spec.secondaryMax));
 
-  const passed = !safetyTripped && primaryInBand && secondaryInBand;
+  const faultActive =
+    spec.playMode === 'fault_diagnosis' && !state.faultCleared;
+
+  const passed = !safetyTripped && !faultActive && primaryInBand && secondaryInBand;
 
   const fmt = (v: number) =>
     Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 10 ? v.toFixed(2) : v.toFixed(2);
@@ -278,7 +282,12 @@ export function evaluateParametricPhysics(
 
   let summaryZh: string;
   let summaryEn: string;
-  if (safetyTripped) {
+  if (faultActive) {
+    const fNameZh = spec.faultLabel?.zh ?? '主回路断路器跳闸';
+    const fNameEn = spec.faultLabel?.en ?? 'Main Breaker Tripped';
+    summaryZh = `检测到硬件故障【${fNameZh}】：请先在实验画布上点击闪烁的故障点完成排障修复，再继续调校！`;
+    summaryEn = `Hardware fault active (${fNameEn}): click the pulsing fault node on the apparatus canvas to repair it first!`;
+  } else if (safetyTripped) {
     summaryZh = safetyReasonZh ?? '安全保护触发，请调整参数！';
     summaryEn = safetyReasonEn ?? 'Safety protection triggered!';
   } else if (passed) {
@@ -289,7 +298,7 @@ export function evaluateParametricPhysics(
       spec.secondaryLabel ? `, ${spec.secondaryLabel.en} = ${secondaryText}` : ''
     }!`;
   } else if (!primaryInBand) {
-    summaryZh = `当前 ${spec.primaryLabel.zh} = ${primaryText}（目标 ${spec.targetMin}～${spec.targetMax} ${spec.primaryUnit}），继续微调下方实验参数！`;
+    summaryZh = `当前 ${spec.primaryLabel.zh} = ${primaryText}（目标 ${spec.targetMin}～${spec.targetMax} ${spec.primaryUnit}），继续微调实验参数或直接拖拽画布装置！`;
     summaryEn = `Current ${spec.primaryLabel.en} = ${primaryText} (target ${spec.targetMin}–${spec.targetMax} ${spec.primaryUnit}).`;
   } else {
     summaryZh = `${spec.primaryLabel.zh}已达标（${primaryText}），但 ${spec.secondaryLabel?.zh ?? '副指标'} = ${secondaryText} 超出约束范围，请协同微调参数！`;
@@ -305,6 +314,7 @@ export function evaluateParametricPhysics(
     primaryInBand,
     secondaryInBand,
     safetyTripped,
+    faultActive,
     safetyReasonZh,
     safetyReasonEn,
     summaryZh,
