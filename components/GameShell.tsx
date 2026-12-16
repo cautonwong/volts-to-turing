@@ -34,6 +34,7 @@ import {
   VictoryModal,
 } from './GameModals';
 import {
+  Activity,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -43,8 +44,10 @@ import {
   Map as MapIcon,
   MessageSquareText,
   Pause,
+  Play,
   RotateCcw,
   RotateCw,
+  Square,
   Trash2,
   Undo2,
   Volume2,
@@ -123,6 +126,9 @@ export default function GameShell() {
     (initialLvl.initialDigital?.wires ?? []).map((w) => ({ ...w }))
   );
   const [delayStates, setDelayStates] = useState<Record<string, 0 | 1>>({});
+  const [autoClock, setAutoClock] = useState(false);
+  const [clockTick, setClockTick] = useState(0);
+  const [logicHistory, setLogicHistory] = useState<Array<Record<string, 0 | 1>>>([]);
   const [assemblyCode, setAssemblyCode] = useState<string>(
     () => initialLvl.starterAssembly ?? ''
   );
@@ -236,6 +242,9 @@ export default function GameShell() {
     );
     setDigitalWires((lvl.initialDigital?.wires ?? []).map((w) => ({ ...w })));
     setDelayStates({});
+    setAutoClock(false);
+    setClockTick(0);
+    setLogicHistory([]);
     setAssemblyCode(lvl.starterAssembly ?? '');
     setSelectedId(null);
     setPlacingType(null);
@@ -313,6 +322,69 @@ export default function GameShell() {
     if (level.engine !== 'digital') return null;
     return evaluateDigitalCircuit(digitalComponents, digitalWires, delayStates);
   }, [level.engine, digitalComponents, digitalWires, delayStates]);
+
+  const hasDelayGate = useMemo(
+    () =>
+      level.engine === 'digital' &&
+      digitalComponents.some((c) => c.type === 'delay'),
+    [level.engine, digitalComponents]
+  );
+
+  const digitalSimRef = useRef(digitalSim);
+  const digitalComponentsRef = useRef(digitalComponents);
+  useEffect(() => {
+    digitalSimRef.current = digitalSim;
+    digitalComponentsRef.current = digitalComponents;
+  }, [digitalSim, digitalComponents]);
+
+  const stepDigitalClock = useCallback((silent = false) => {
+    const sim = digitalSimRef.current;
+    if (!sim || sim.hasCycle) {
+      setAutoClock(false);
+      return;
+    }
+    const snapshot: Record<string, 0 | 1> = {};
+    for (const comp of digitalComponentsRef.current) {
+      if (comp.type === 'out_bit') {
+        snapshot[comp.label || comp.id] = sim.outputs[comp.id] ?? 0;
+      }
+    }
+    setLogicHistory((prev) => [...prev.slice(-15), snapshot]);
+    setDelayStates(sim.nextDelayStates);
+    setClockTick((t) => t + 1);
+    if (!silent) {
+      soundFx.playSwitchClick();
+    }
+  }, []);
+
+  const resetDigitalClock = useCallback(() => {
+    setAutoClock(false);
+    setDelayStates({});
+    setClockTick(0);
+    setLogicHistory([]);
+  }, []);
+
+  useEffect(() => {
+    if (!autoClock || screen !== 'playing' || !hasDelayGate) return;
+    const id = window.setInterval(() => {
+      stepDigitalClock(true);
+    }, 420);
+    return () => window.clearInterval(id);
+  }, [autoClock, screen, hasDelayGate, stepDigitalClock]);
+
+  const digitalOutputChannels = useMemo(
+    () =>
+      level.engine === 'digital'
+        ? digitalComponents
+            .filter((c) => c.type === 'out_bit')
+            .map((c) => ({
+              id: c.id,
+              label: c.label || c.id,
+              live: (digitalSim?.outputs[c.id] ?? 0) as 0 | 1,
+            }))
+        : [],
+    [level.engine, digitalComponents, digitalSim]
+  );
 
   // Live truth table preview for digital levels
   const liveDigitalVerify = useMemo(() => {
@@ -630,6 +702,10 @@ export default function GameShell() {
     if (level.solutionDigital) {
       setDigitalComponents(level.solutionDigital.components.map((c) => ({ ...c })));
       setDigitalWires(level.solutionDigital.wires.map((w) => ({ ...w })));
+      setDelayStates({});
+      setAutoClock(false);
+      setClockTick(0);
+      setLogicHistory([]);
     }
     if (level.solutionAssembly) {
       setAssemblyCode(level.solutionAssembly);
@@ -738,25 +814,59 @@ export default function GameShell() {
 
         {/* Center/Right Primary Simulation & Utility Actions */}
         <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 shrink-0">
-          {level.engine === 'digital' &&
-            digitalComponents.some((c) => c.type === 'delay') && (
+          {hasDelayGate && (
+            <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => {
-                  if (digitalSim) {
-                    setDelayStates(digitalSim.nextDelayStates);
-                    soundFx.playSwitchClick();
-                  }
-                }}
+                onClick={() => stepDigitalClock(false)}
+                data-testid="digital-step-clock"
                 aria-label={lang === 'zh' ? '单步时钟' : 'Step Clock'}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-[#3b1d5e] hover:bg-[#4c267a] text-[#e9d5ff] border border-[#7e22ce]/60 rounded-md cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-[#3b1d5e] hover:bg-[#4c267a] text-[#e9d5ff] border border-[#7e22ce]/60 rounded-md cursor-pointer whitespace-nowrap"
               >
                 <Clock className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">
-                  {lang === 'zh' ? '单步时钟' : 'Step Clock'}
+                  {lang === 'zh' ? '单步时钟' : 'Step'}
                 </span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setAutoClock((prev) => !prev)}
+                data-testid="digital-autoclock-toggle"
+                aria-label={
+                  autoClock
+                    ? lang === 'zh'
+                      ? '停止自动时钟'
+                      : 'Stop Auto-Clock'
+                    : lang === 'zh'
+                      ? '启动自动时钟'
+                      : 'Start Auto-Clock'
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                  autoClock
+                    ? 'bg-[#7f1d1d] hover:bg-[#991b1b] text-[#fecaca] border-[#ef4444]/70'
+                    : 'bg-[#143d2b] hover:bg-[#195138] text-[#86efac] border-[#22c55e]/50'
+                }`}
+              >
+                {autoClock ? (
+                  <Square className="w-3 h-3 fill-current" />
+                ) : (
+                  <Play className="w-3 h-3 fill-current" />
+                )}
+                <span className="hidden md:inline">
+                  {autoClock
+                    ? lang === 'zh'
+                      ? '停止时钟'
+                      : 'Stop CLK'
+                    : lang === 'zh'
+                      ? '自动时钟'
+                      : 'Auto CLK'}
+                </span>
+                <span className="font-mono text-[10px] opacity-90 tabular-nums">
+                  T{clockTick}
+                </span>
+              </button>
+            </div>
+          )}
 
           {level.objective.kind !== 'sandbox' && (
             <button
@@ -1381,6 +1491,102 @@ export default function GameShell() {
                     ))}
                   </tbody>
                 </table>
+              </section>
+            )}
+
+            {/* Digital Live Logic Analyzer (Sequential Timing Diagram) */}
+            {hasDelayGate && digitalOutputChannels.length > 0 && (
+              <section
+                className="pt-2 border-t border-[#22313f] space-y-2"
+                data-testid="digital-logic-analyzer"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#e9d5ff]">
+                    <Activity className="w-3.5 h-3.5 text-[#a855f7]" />
+                    <span>
+                      {lang === 'zh' ? '数字时序逻辑分析仪' : 'Digital Logic Analyzer'}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="font-mono tabular-nums text-[11px] text-[#c084fc]"
+                      data-testid="logic-analyzer-tick"
+                    >
+                      T:{clockTick}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetDigitalClock}
+                      data-testid="digital-clock-reset"
+                      className="px-1.5 py-0.5 text-[10px] font-medium text-[#94a3b8] hover:text-white bg-[#1a2530] border border-[#2c3c4c] rounded cursor-pointer"
+                    >
+                      {lang === 'zh' ? '清零' : 'Reset'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-[#0a1116] border border-[#243445] space-y-2">
+                  {digitalOutputChannels.map((ch) => {
+                    const samples: Array<0 | 1 | null> = [];
+                    const pad = Math.max(0, 12 - logicHistory.length);
+                    for (let i = 0; i < pad; i++) samples.push(null);
+                    for (const snap of logicHistory.slice(-12)) {
+                      samples.push(snap[ch.label] ?? 0);
+                    }
+                    return (
+                      <div key={ch.id} className="flex items-center gap-2">
+                        <div className="w-12 shrink-0 flex items-center justify-between font-mono text-[11px]">
+                          <span className="text-[#cbd5e1] truncate" title={ch.label}>
+                            {ch.label}
+                          </span>
+                          <span
+                            className={`font-bold ${
+                              ch.live === 1 ? 'text-[#4ade80]' : 'text-[#64748b]'
+                            }`}
+                          >
+                            {ch.live}
+                          </span>
+                        </div>
+                        <div className="flex-1 grid grid-cols-13 gap-0.5 h-5 items-end">
+                          {samples.map((bit, idx) => (
+                            <div
+                              key={idx}
+                              className={`h-full rounded-[2px] flex flex-col justify-end overflow-hidden ${
+                                bit === null
+                                  ? 'bg-[#121c25] border-b border-[#1e2d3b]'
+                                  : bit === 1
+                                    ? 'bg-[#14532d]/80 border-t-2 border-[#4ade80]'
+                                    : 'bg-[#111a22] border-b-2 border-[#475569]'
+                              }`}
+                            />
+                          ))}
+                          <div
+                            title={lang === 'zh' ? '当前拍' : 'Live'}
+                            className={`h-full rounded-[2px] ${
+                              ch.live === 1
+                                ? 'bg-[#22c55e] border-t-2 border-[#dcfce7]'
+                                : 'bg-[#1e293b] border-b-2 border-[#94a3b8]'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="flex items-center justify-between text-[10px] text-[#64748b] pt-0.5 border-t border-[#18232e]">
+                    <span>
+                      {logicHistory.length === 0
+                        ? lang === 'zh'
+                          ? '点击上方「单步时钟」或「自动时钟」捕获波形'
+                          : 'Click Step or Auto CLK to capture waveform'
+                        : lang === 'zh'
+                          ? `最近 ${Math.min(12, logicHistory.length)} 拍历史 + 当前实时电平`
+                          : `Last ${Math.min(12, logicHistory.length)} ticks + live state`}
+                    </span>
+                    <span className="font-mono text-[#4ade80]">
+                      {autoClock ? '● RUN' : '○ HOLD'}
+                    </span>
+                  </div>
+                </div>
               </section>
             )}
 

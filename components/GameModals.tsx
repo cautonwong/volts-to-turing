@@ -94,6 +94,17 @@ export function TechTreeModal({
           ? CHAPTERS.filter((ch) => ch.id === chapterFilter)
           : [];
   const bookLevelsCount = campaignLevels.filter((l) => l.chapterId >= 10).length;
+  const visibleSandboxes =
+    chapterFilter === 'all' || chapterFilter === 'sandbox'
+      ? LEVELS.filter((l) => l.objective.kind === 'sandbox' && matchesSearch(l))
+      : [];
+  const totalMatchedCampaign = visibleChapters.reduce(
+    (sum, ch) =>
+      sum +
+      campaignLevels.filter((l) => l.chapterId === ch.id && matchesSearch(l)).length,
+    0
+  );
+  const hasAnySearchMatch = totalMatchedCampaign > 0 || visibleSandboxes.length > 0;
 
   return (
     <div
@@ -170,7 +181,7 @@ export function TechTreeModal({
           </div>
           {/* Civilization Milestone Badges */}
           <div
-            className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 pt-1"
             data-testid="milestone-badges"
           >
             {[
@@ -214,6 +225,15 @@ export function TechTreeModal({
                 label: lang === 'zh' ? '图灵完备' : 'Turing Complete',
                 sub: lang === 'zh' ? '迷宫突围通关' : 'Stage 9-12',
                 unlocked: Boolean(scores['7-06']?.completed),
+              },
+              {
+                id: 'classics_master',
+                icon: BookOpen,
+                label: lang === 'zh' ? '典籍大师' : 'CS Classics',
+                sub: lang === 'zh' ? '四大名著通关' : '4 Books Boss',
+                unlocked: ['10-08', '11-08', '12-07', '13-07'].every((id) =>
+                  Boolean(scores[id]?.completed)
+                ),
               },
             ].map((badge) => {
               const Icon = badge.icon;
@@ -434,7 +454,7 @@ export function TechTreeModal({
           })}
 
           {/* Dual Sandboxes */}
-          {(chapterFilter === 'all' || chapterFilter === 'sandbox') && (
+          {visibleSandboxes.length > 0 && (
             <section className="space-y-3 pt-2">
               <div className="flex items-baseline justify-between pb-1.5 border-b border-[#23313f]">
                 <h3 className="text-sm font-bold text-[#faf6ee]">
@@ -445,7 +465,7 @@ export function TechTreeModal({
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {LEVELS.filter((l) => l.objective.kind === 'sandbox').map((sb) => (
+                {visibleSandboxes.map((sb) => (
                   <button
                     key={sb.id}
                     type="button"
@@ -468,6 +488,30 @@ export function TechTreeModal({
                 ))}
               </div>
             </section>
+          )}
+
+          {normalizedQuery && !hasAnySearchMatch && (
+            <div
+              className="py-12 text-center space-y-3 bg-[#0f161d] border border-[#22303d] rounded-xl"
+              data-testid="techtree-empty-search"
+            >
+              <p className="text-sm text-[#cbd5e1]">
+                {lang === 'zh'
+                  ? `未找到与「${searchQuery}」匹配的关卡或知识点`
+                  : `No stages matched "${searchQuery}"`}
+              </p>
+              <button
+                type="button"
+                data-testid="techtree-clear-search"
+                onClick={() => {
+                  setSearchQuery('');
+                  setChapterFilter('all');
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded-md cursor-pointer"
+              >
+                {lang === 'zh' ? '清空搜索' : 'Clear Search'}
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -893,6 +937,36 @@ export function CodexModal({
   lang: Lang;
   onClose: () => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<'all' | 'analog' | 'digital' | 'books'>('all');
+
+  const filteredEntries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return CODEX_ENTRIES.filter((item) => {
+      const isBook = item.id.startsWith('book_');
+      const isAnalog = !isBook && (item.era === 'workbench' || item.era === 'breadboard');
+      const isDigital = !isBook && item.era === 'pcb';
+      if (category === 'books' && !isBook) return false;
+      if (category === 'analog' && !isAnalog) return false;
+      if (category === 'digital' && !isDigital) return false;
+      if (!q) return true;
+      const hay = [
+        item.title.zh,
+        item.title.en,
+        item.chapterTag.zh,
+        item.chapterTag.en,
+        item.formula,
+        item.summary.zh,
+        item.summary.en,
+        item.realWorldNote.zh,
+        item.realWorldNote.en,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [query, category]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
@@ -900,15 +974,22 @@ export function CodexModal({
       aria-modal="true"
       aria-label={lang === 'zh' ? '物理与计算机百科' : 'Physics & CS Codex'}
     >
-      <div className="w-full max-w-3xl max-h-[85vh] flex flex-col bg-[#121a21] border border-[#2a3947] rounded-xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[86vh] flex flex-col bg-[#121a21] border border-[#2a3947] rounded-xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 bg-[#162029] border-b border-[#263544]">
           <div className="flex items-center gap-2.5">
             <BookOpen className="w-5 h-5 text-[#e0a84b]" />
-            <h2 className="text-base font-bold text-[#faf6ee]">
-              {lang === 'zh'
-                ? '物理与计算机原理百科 (Codex)'
-                : 'Physics & Computer Science Codex'}
-            </h2>
+            <div>
+              <h2 className="text-base font-bold text-[#faf6ee]">
+                {lang === 'zh'
+                  ? '物理与计算机原理百科 (Codex)'
+                  : 'Physics & Computer Science Codex'}
+              </h2>
+              <p className="text-[11px] text-[#94a3b8]">
+                {lang === 'zh'
+                  ? `当前显示 ${filteredEntries.length} / ${CODEX_ENTRIES.length} 条核心原理与经典导读`
+                  : `Showing ${filteredEntries.length} / ${CODEX_ENTRIES.length} core principles & book guides`}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -920,29 +1001,104 @@ export function CodexModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-          {CODEX_ENTRIES.map((item) => (
-            <article
-              key={item.id}
-              className="p-4 rounded-lg bg-[#162029] border border-[#263544] space-y-2.5"
+        {/* Codex Search & Category Filter Bar */}
+        <div className="px-6 py-3 bg-[#0f161d] border-b border-[#22303d] flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              data-testid="codex-search"
+              placeholder={
+                lang === 'zh'
+                  ? '搜索公式、原理或名著 (如 欧姆、CMOS、图灵、Nand2Tetris)'
+                  : 'Search formula, topic, or book (e.g. Ohm, CMOS, Turing)'
+              }
+              aria-label={lang === 'zh' ? '搜索原理百科' : 'Search Codex'}
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#141d25] border border-[#263544] focus:border-[#e0a84b] rounded text-[#f3efe6] placeholder:text-[#64748b] focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', zh: '全部', en: 'All' },
+                { id: 'analog', zh: '电学与模电', en: 'Analog & Physics' },
+                { id: 'digital', zh: '数字与架构', en: 'Digital & CPU' },
+                { id: 'books', zh: '四大经典名著', en: '4 CS Classics' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`codex-tab-${tab.id}`}
+                onClick={() => setCategory(tab.id)}
+                className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
+                  category === tab.id
+                    ? tab.id === 'books'
+                      ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
+                      : 'bg-[#e0a84b] border-[#e0a84b] text-[#11161b] font-semibold'
+                    : 'bg-[#162029] border-[#263544] text-[#cbd5e1] hover:border-[#64748b]'
+                }`}
+              >
+                {lang === 'zh' ? tab.zh : tab.en}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          {filteredEntries.length === 0 ? (
+            <div className="py-12 text-center space-y-3 bg-[#0f161d] border border-[#22303d] rounded-xl">
+              <p className="text-sm text-[#cbd5e1]">
+                {lang === 'zh'
+                  ? `未找到与「${query}」匹配的百科词条`
+                  : `No codex entries matched "${query}"`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setCategory('all');
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded-md cursor-pointer"
+              >
+                {lang === 'zh' ? '重置筛选' : 'Reset Filters'}
+              </button>
+            </div>
+          ) : (
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 gap-4"
+              data-testid="codex-entries-grid"
             >
-              <div className="text-[11px] text-[#94a3b8]">
-                {item.chapterTag[lang]}
-              </div>
-              <h3 className="text-sm font-bold text-[#faf6ee]">
-                {item.title[lang]}
-              </h3>
-              <div className="px-3 py-1.5 rounded bg-[#0c1319] border border-[#22313f] font-mono text-xs text-[#e0a84b]">
-                {item.formula}
-              </div>
-              <p className="text-xs text-[#cbd5e1] leading-relaxed">
-                {item.summary[lang]}
-              </p>
-              <p className="text-[11px] text-[#94a3b8] pt-1 border-t border-[#22313f]">
-                {item.realWorldNote[lang]}
-              </p>
-            </article>
-          ))}
+              {filteredEntries.map((item) => (
+                <article
+                  key={item.id}
+                  className={`p-4 rounded-lg border space-y-2.5 ${
+                    item.id.startsWith('book_')
+                      ? 'bg-[#111e29] border-[#294963]'
+                      : 'bg-[#162029] border-[#263544]'
+                  }`}
+                >
+                  <div className="text-[11px] text-[#94a3b8]">
+                    {item.chapterTag[lang]}
+                  </div>
+                  <h3 className="text-sm font-bold text-[#faf6ee]">
+                    {item.title[lang]}
+                  </h3>
+                  <div className="px-3 py-1.5 rounded bg-[#0c1319] border border-[#22313f] font-mono text-xs text-[#e0a84b]">
+                    {item.formula}
+                  </div>
+                  <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                    {item.summary[lang]}
+                  </p>
+                  <p className="text-[11px] text-[#94a3b8] pt-1 border-t border-[#22313f]">
+                    {item.realWorldNote[lang]}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
