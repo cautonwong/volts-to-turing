@@ -234,6 +234,94 @@ export const STORY_SCENES: Record<string, StoryScene> = {
       },
     ],
   },
+  ch10_intro: {
+    id: 'ch10_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第十篇 · 经典典籍《编码》', en: 'CHAPTER 10 · CODE BY CHARLES PETZOLD' },
+    title: { zh: '隐匿在软硬件背后的语言', en: 'The Hidden Language of Computer Hardware' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【文明典籍库解锁】第一卷：《编码》（Charles Petzold）已解密。它记录了人类如何从摩尔斯电报、继电器与手电筒，一步步演化出时钟振荡器、补码、RAM 阵列与 ASCII 字符编码。',
+          en: '[ARCHIVE UNLOCKED] Volume I: CODE by Charles Petzold. Trace how flashlights, Morse code, and relays evolve into oscillators, two’s complement, RAM arrays, and ASCII.',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '让我们从电报中继站与 Petzold 最经典的“选猫布尔逻辑”出发，把书页上的每一张原理图都在方舟实验台亲手跑通！',
+          en: 'From the Telegraph Relay Repeater and Petzold’s Cat-Selector Boolean logic to an ASCII Bit-5 telegraph decoder—let’s build every single milestone live!',
+        },
+      },
+    ],
+  },
+  ch11_intro: {
+    id: 'ch11_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第十一篇 · 经典典籍《Nand2Tetris》', en: 'CHAPTER 11 · NAND2TETRIS' },
+    title: { zh: '从一颗与非门到俄罗斯方块', en: 'The Elements of Computing Systems' },
+    lines: [
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【文明典籍库解锁】第二卷：《The Elements of Computing Systems (Nand2Tetris)》已解密！本篇完整覆盖 Hack 平台的灵魂模块：Mux4Way、DMux4Way、6 控制位 Hack ALU、三级优先 PC、C-指令跳转单元、栈虚拟机 VM 与 Mult/Fill 汇编。',
+          en: '[ARCHIVE UNLOCKED] Volume II: Nand2Tetris! Build the iconic Hack platform stack: Mux4Way, DMux4Way, the 6-bit-control Hack ALU, Priority PC, Jump Unit, Stack VM, and Mult/Fill.',
+        },
+      },
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '最震撼的莫过于 Hack ALU：仅靠 zx/nx/f/no 几根控制线就能变出 18 种算术逻辑运算，而栈虚拟机则是连接高级语言与底层汇编的黄金桥梁！',
+          en: 'Wait until you wire the Hack ALU and run our live Stack VM bytecode evaluator—you will see the entire hardware-to-software stack click into place!',
+        },
+      },
+    ],
+  },
+  ch12_intro: {
+    id: 'ch12_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第十二篇 · 《But How Do It Know?》', en: 'CHAPTER 12 · BUT HOW DO IT KNOW?' },
+    title: { zh: '计算机到底怎么知道该干嘛？', en: 'How CPU & RAM Really Work Together' },
+    lines: [
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '很多人学会了逻辑门，却始终卡在最后一层窗户纸：CPU 和内存挤在同一条总线上，它到底“怎么知道”哪一拍取指、哪一拍加一、哪一拍执行？',
+          en: 'Many learners build gates yet still wonder: how do the CPU and RAM coordinate on one shared bus—how does the machine actually KNOW what to do next?',
+        },
+      },
+      {
+        speaker: 'spark_ai',
+        text: {
+          zh: '【文明典籍库解锁】第三卷：《But How Do It Know?》（J. Clark Scott）给出最直白的硬件真相：Set/Enable 双控锁存、MAR 行列矩阵寻址、共享总线、Bus 1 自增巧计，以及永不停歇的四拍步进器（Stepper）！',
+          en: '[ARCHIVE UNLOCKED] Volume III: But How Do It Know? (J. Clark Scott). Build Set/Enable bits, the MAR matrix grid, Shared Bus, the Bus 1 trick, the 4-Phase Stepper, and Fetch-Decode-Execute!',
+        },
+      },
+    ],
+  },
+  ch13_intro: {
+    id: 'ch13_intro',
+    era: 'pcb',
+    chapterBadge: { zh: '第十三篇 · 《The Pattern on the Stone》', en: 'CHAPTER 13 · THE PATTERN ON THE STONE' },
+    title: { zh: '石头上的图案：抽象、图灵机与涌现', en: 'Boolean Rules, Turing Machines & Emergence' },
+    lines: [
+      {
+        speaker: 'nav_xia',
+        text: {
+          zh: '读完前面三卷硬件深潜后，让我们借 W. Daniel Hillis 的《The Pattern on the Stone》升维复盘：计算的本质不是硅或铜，而是镌刻在物质之上的逻辑图案！',
+          en: 'After mastering the hardware, W. Daniel Hillis’s The Pattern on the Stone zooms out: computation isn’t silicon or copper—it’s the logical pattern etched onto stone!',
+        },
+      },
+      {
+        speaker: 'chief_lin',
+        text: {
+          zh: '从希利斯的木积木井字棋计算机、汉明纠错码、1-0-1 有限状态机、并行超前进位，到 1936 年通用图灵机纸带、考拉兹停机边界与 Rule 60 谢尔宾斯基分形——收官之战，启程！',
+          en: 'From Tinkertoy Tic-Tac-Toe, Hamming Parity, 1-0-1 FSM, and Parallel Carry Lookahead to a Turing Machine tape adder, Collatz orbits, and Rule-60 fractals—let’s finish strong!',
+        },
+      },
+    ],
+  },
   grand_finale: {
     id: 'grand_finale',
     era: 'pcb',

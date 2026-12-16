@@ -6,13 +6,18 @@ import {
   verifyDigitalCounter2Bit,
   verifyDigitalDelay1Tick,
   verifyDigitalFallingEdge,
+  verifyDigitalGatedOscillator,
+  verifyDigitalHackPc,
   verifyDigitalLatch,
   verifyDigitalPcReset,
   verifyDigitalPulseStretch,
   verifyDigitalReg2Bit,
   verifyDigitalRisingEdge,
+  verifyDigitalScottCell,
+  verifyDigitalSeq101,
   verifyDigitalShift2Bit,
   verifyDigitalSrLatch,
+  verifyDigitalStepper4Phase,
   verifyDigitalToggleCounter,
   verifyDigitalTruthTable,
 } from './digitalSolver';
@@ -1161,6 +1166,106 @@ export function verifyLevel(params: {
           : res.passed
             ? `2-Bit Controlled Accumulator verified! Sequence [${res.sequence.join('→')}] (Cost ${res.gateCost})!`
             : `Got [${res.sequence.join('→')}], expected [1→1→3→0→2→2]. Feed (Q+A) mod 4 through EN-gated MUXes into DELAYs.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_gated_oscillator') {
+      const res = verifyDigitalGatedOscillator(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！反馈必须经过 DELAY。'
+          : res.passed
+            ? `可控反馈振荡器验证通过！EN=1 稳定振荡、EN=0 立即归零 [${res.outputs.join(',')}]。`
+            : `输出序列 [${res.outputs.join(',')}] 不匹配（目标 [1,0,1,0,0,0,1]）：请实现 Q_next = EN AND NOT(Q)。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected! Feedback must pass through DELAY.'
+          : res.passed
+            ? `Gated Oscillator verified! Oscillates when EN=1, halts at 0 when EN=0 [${res.outputs.join(',')}].`
+            : `Got [${res.outputs.join(',')}], expected [1,0,1,0,0,0,1]. Wire Q_next = EN AND NOT(Q).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_hack_pc') {
+      const res = verifyDigitalHackPc(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `Nand2Tetris Hack PC 验证通过！严格遵循 reset > load > inc 优先级 [${res.sequence.join('→')}]！`
+            : `PC 序列 [${res.sequence.join('→')}] 不匹配（目标 [1→1→3→0→2→0→1]）：请依次级联 INC/LOAD 选择器并用 NOT(RST) 清零。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `Nand2Tetris Hack PC verified! Priority reset > load > inc [${res.sequence.join('→')}]!`
+            : `Got [${res.sequence.join('→')}], expected [1→1→3→0→2→0→1]. Cascade INC → LOAD MUXes and gate with NOT(RST).`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_scott_cell') {
+      const res = verifyDigitalScottCell(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `Scott R 存储单元验证通过！Set 锁存写入、Enable 门控上总线 [${res.outputs.join(',')}]！`
+            : `总线输出 [${res.outputs.join(',')}] 不匹配（目标 [0,1,0,1,0,0]）：先用 MUX+DELAY 搭出 SET 锁存器，再将 Q 与 EN 相与输出到 BUS。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `Scott R Memory Bit verified! Set latches and Enable gates onto BUS [${res.outputs.join(',')}].`
+            : `Got [${res.outputs.join(',')}], expected [0,1,0,1,0,0]. Latch with SET via MUX+DELAY, then AND Q with EN to BUS.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_stepper_4phase') {
+      const res = verifyDigitalStepper4Phase(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `Scott 四拍步进器（Stepper）验证通过！节拍严格轮转 [${res.phases.join(' → ')}]！`
+            : `步进序列 [${res.phases.join(' → ')}] 不匹配（目标 1000→0100→0010→0001→1000）：用 2 位递增计数器驱动 2-4 译码器！`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `Scott 4-Phase Stepper verified! Cycle [${res.phases.join(' → ')}]!`
+            : `Got [${res.phases.join(' → ')}], expected 1000→0100→0010→0001→1000. Drive a 2-to-4 decoder from a 2-bit counter.`,
+        cost: res.gateCost,
+        metric: res.maxDelay,
+        hasCycle: res.hasCycle,
+      };
+    }
+
+    if (obj.kind === 'digital_seq_101') {
+      const res = verifyDigitalSeq101(comps, wires);
+      return {
+        passed: res.passed,
+        summaryZh: res.hasCycle
+          ? '报错：检测到零延迟组合环路！'
+          : res.passed
+            ? `有限状态机（1-0-1 序列识别器）验证通过！精准捕获每次 1→0→1 图案 [${res.outputs.join(',')}]！`
+            : `输出序列 [${res.outputs.join(',')}] 不匹配（目标 [0,0,1,0,1,0,0,1]）：用两级 DELAY 取出 D1、D2，计算 IN AND NOT(D1) AND D2。`,
+        summaryEn: res.hasCycle
+          ? 'Error: Zero-delay cycle detected!'
+          : res.passed
+            ? `1-0-1 Sequence FSM verified! Every pattern captured [${res.outputs.join(',')}].`
+            : `Got [${res.outputs.join(',')}], expected [0,0,1,0,1,0,0,1]. Chain 2 DELAYs and compute IN AND NOT(D1) AND D2.`,
         cost: res.gateCost,
         metric: res.maxDelay,
         hasCycle: res.hasCycle,

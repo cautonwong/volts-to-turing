@@ -1539,6 +1539,41 @@ export default function GameShell() {
             setScreen('playing');
             setShowTechTree(true);
           }}
+          onExportSave={() => {
+            try {
+              const payload = JSON.stringify(
+                { version: 1, scores, academyMode, lang, seenStories },
+                null,
+                2
+              );
+              const blob = new Blob([payload], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'volts-to-turing-save.json';
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+            } catch {
+              // Ignore download failure in restricted sandboxes
+            }
+          }}
+          onImportSave={(jsonText: string) => {
+            try {
+              const parsed = JSON.parse(jsonText);
+              if (!parsed || typeof parsed !== 'object' || typeof parsed.scores !== 'object') {
+                return false;
+              }
+              setScores(parsed.scores);
+              if (typeof parsed.academyMode === 'boolean') setAcademyMode(parsed.academyMode);
+              if (parsed.lang === 'en' || parsed.lang === 'zh') setLang(parsed.lang);
+              if (Array.isArray(parsed.seenStories)) setSeenStories(parsed.seenStories);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
           onReturnTitle={() => setScreen('title')}
         />
       )}

@@ -296,11 +296,39 @@ test('Wave 5 Final Milestones: Overflow, Barrel SHL, Priority IRQ, Master CU, Po
   }
 });
 
-test('All 114 Campaign Levels (100% GDD): Every chapter complete, starter fails, reference solution passes', () => {
-  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
-  assert.equal(campaignLevels.length, 114, 'Should have 114 playable campaign levels (100% GDD)');
+test('4 Classic CS Masterbooks (Ch. 10–13): CODE, Nand2Tetris, But How Do It Know? & The Pattern on the Stone', () => {
+  const bookIds = [
+    // Ch. 10: CODE (Charles Petzold)
+    '10-01', '10-02', '10-03', '10-04', '10-05', '10-06', '10-07', '10-08',
+    // Ch. 11: Nand2Tetris (Elements of Computing Systems)
+    '11-01', '11-02', '11-03', '11-04', '11-05', '11-06', '11-07', '11-08',
+    // Ch. 12: But How Do It Know? (J. Clark Scott)
+    '12-01', '12-02', '12-03', '12-04', '12-05', '12-06', '12-07',
+    // Ch. 13: The Pattern on the Stone (W. Daniel Hillis)
+    '13-01', '13-02', '13-03', '13-04', '13-05', '13-06', '13-07',
+  ];
+  assert.equal(bookIds.length, 30, '4 Classic CS Books should contribute 30 playable levels');
 
-  // Verify every single chapter 1–9 is 100% complete with unique IDs
+  for (const id of bookIds) {
+    const lvl = getLevelById(id);
+    assert.equal(lvl.id, id, `Book level ${id} must exist`);
+    const sol = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.solutionAnalog?.components,
+      analogWires: lvl.solutionAnalog?.wires,
+      digitalComponents: lvl.solutionDigital?.components,
+      digitalWires: lvl.solutionDigital?.wires,
+      assemblyCode: lvl.solutionAssembly,
+    });
+    assert.equal(sol.passed, true, `Book level ${id} solution MUST pass: ${sol.summaryEn}`);
+  }
+});
+
+test('All 144 Campaign Levels (Ch. 1–13): Every chapter complete, starter fails, reference solution passes', () => {
+  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
+  assert.equal(campaignLevels.length, 144, 'Should have 144 playable campaign levels across 13 chapters');
+
+  // Verify every single chapter 1–13 is 100% complete with unique IDs
   const seenIds = new Set<string>();
   for (const l of campaignLevels) {
     assert.equal(seenIds.has(l.id), false, `Duplicate level id: ${l.id}`);

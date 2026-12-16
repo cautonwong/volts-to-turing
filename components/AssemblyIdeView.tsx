@@ -16,6 +16,8 @@ import {
   CheckCircle2,
   XCircle,
   Compass,
+  Binary,
+  Gauge,
 } from 'lucide-react';
 
 interface AssemblyIdeViewProps {
@@ -43,37 +45,44 @@ export default function AssemblyIdeView({
     )
   );
   const [running, setRunning] = useState(false);
+  const [speed, setSpeed] = useState<'1x' | '4x' | 'max'>('1x');
+  const [showRom, setShowRom] = useState(false);
   const timerRef = useRef<number | null>(null);
 
-  // Run loop for live animated stepping (especially exciting in the Maze!)
+  // Run loop for live animated stepping (supports 1x / 4x / MAX turbo)
   useEffect(() => {
     if (!running) {
       if (timerRef.current) window.clearInterval(timerRef.current);
       timerRef.current = null;
       return;
     }
-    const intervalMs = level.mazePreset ? 55 : 160;
+    const baseMs = level.mazePreset ? 55 : 160;
+    const intervalMs = speed === '1x' ? baseMs : speed === '4x' ? Math.max(16, Math.round(baseMs / 4)) : 16;
+    const stepsPerTick = speed === 'max' ? 8 : 1;
     timerRef.current = window.setInterval(() => {
       if (assembled.errors.length > 0 || assembled.instructions.length === 0) {
         setRunning(false);
         return;
       }
       setCpuState((prev) => {
-        if (prev.halted || prev.ticks >= 900) {
-          setRunning(false);
-          return prev;
+        let cur = prev;
+        for (let s = 0; s < stepsPerTick; s++) {
+          if (cur.halted || cur.ticks >= 900 || cur.maze?.reachedExit) {
+            setRunning(false);
+            return cur;
+          }
+          cur = stepArc8(cur, assembled.instructions);
         }
-        const next = stepArc8(prev, assembled.instructions);
-        if (next.halted || next.maze?.reachedExit) {
+        if (cur.halted || cur.maze?.reachedExit || cur.ticks >= 900) {
           setRunning(false);
         }
-        return next;
+        return cur;
       });
     }, intervalMs);
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
-  }, [running, assembled, level.mazePreset]);
+  }, [running, assembled, level.mazePreset, speed]);
 
   const handleReset = () => {
     setRunning(false);
@@ -156,6 +165,32 @@ export default function AssemblyIdeView({
             >
               <StepForward className="w-3.5 h-3.5" />
               <span>{lang === 'zh' ? '单步' : 'Step'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSpeed((s) => (s === '1x' ? '4x' : s === '4x' ? 'max' : '1x'))
+              }
+              aria-label={lang === 'zh' ? '切换执行速度' : 'Toggle Execution Speed'}
+              data-testid="arc8-speed-toggle"
+              className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-mono font-medium bg-[#1c2934] hover:bg-[#253645] text-[#e0a84b] border border-[#2f4152] rounded cursor-pointer whitespace-nowrap"
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              <span>{speed.toUpperCase()}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRom((v) => !v)}
+              aria-label={lang === 'zh' ? '查看8位机器码 ROM' : 'Toggle 8-Bit Machine Code ROM'}
+              data-testid="arc8-rom-toggle"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium border rounded cursor-pointer whitespace-nowrap ${
+                showRom
+                  ? 'bg-[#173324] border-[#22c55e]/60 text-[#86efac]'
+                  : 'bg-[#1c2934] hover:bg-[#253645] text-[#cbd5e1] border-[#2f4152]'
+              }`}
+            >
+              <Binary className="w-3.5 h-3.5" />
+              <span>{lang === 'zh' ? '机器码' : 'ROM'}</span>
             </button>
             <button
               type="button"
@@ -243,6 +278,56 @@ export default function AssemblyIdeView({
             })}
           </div>
         </div>
+
+        {/* Optional Live 8-Bit Machine Code ROM Disassembly */}
+        {showRom && (
+          <div
+            className="bg-[#0a1014] border border-[#22c55e]/30 rounded-lg overflow-hidden"
+            data-testid="arc8-rom-inspector"
+          >
+            <div className="flex items-center justify-between px-3 py-1.5 bg-[#101c18] border-b border-[#1f3a2e] text-[11px] font-mono">
+              <span className="text-[#86efac] font-semibold">
+                {lang === 'zh'
+                  ? 'ARC-8 8位机器码 ROM (高2位操作码: 00=IMM 01=ALU 10=MOV 11=JMP)'
+                  : 'ARC-8 8-Bit ROM (Top 2 Bits: 00=IMM 01=ALU 10=MOV 11=JMP)'}
+              </span>
+              <span className="text-[#94a3b8]">{assembled.instructions.length}/64 B</span>
+            </div>
+            <div className="max-h-40 overflow-y-auto divide-y divide-[#152029] font-mono text-[11px] tabular-nums">
+              {assembled.instructions.length === 0 ? (
+                <div className="px-3 py-2 text-[#64748b]">
+                  {lang === 'zh' ? '暂无有效机器指令' : 'No assembled instructions'}
+                </div>
+              ) : (
+                assembled.instructions.map((inst) => {
+                  const isPc = cpuState.pc === inst.address;
+                  const bin = inst.opcode.toString(2).padStart(8, '0');
+                  const hex = inst.opcode.toString(16).toUpperCase().padStart(2, '0');
+                  return (
+                    <div
+                      key={inst.address}
+                      className={`grid grid-cols-12 items-center px-3 py-1 ${
+                        isPc ? 'bg-[#173324] text-[#dcfce7]' : 'text-[#cbd5e1]'
+                      }`}
+                    >
+                      <span className="col-span-2 text-[#64748b]">
+                        @{inst.address.toString().padStart(2, '0')}
+                      </span>
+                      <span className="col-span-4 text-[#22c55e]">
+                        <span className="text-[#e0a84b] font-bold">{bin.slice(0, 2)}</span>
+                        {bin.slice(2)}
+                      </span>
+                      <span className="col-span-2 text-[#38bdf8]">0x{hex}</span>
+                      <span className="col-span-4 truncate text-[#94a3b8]">
+                        {inst.raw}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Peripheral Viewport: 2D Maze Robot OR I/O Verification Table */}
         {cpuState.maze ? (

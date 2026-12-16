@@ -228,6 +228,11 @@ export interface LevelObjectiveCheck {
     | 'digital_reg_2bit'
     | 'digital_pc_reset'
     | 'digital_accum_2bit'
+    | 'digital_gated_oscillator'
+    | 'digital_hack_pc'
+    | 'digital_scott_cell'
+    | 'digital_stepper_4phase'
+    | 'digital_seq_101'
     | 'assembly_io'
     | 'assembly_maze'
     | 'sandbox';
@@ -292,6 +297,7 @@ export interface ChapterMeta {
   engine: EngineType;
   totalGddLevels: number;
   storySceneId?: string;
+  bookSource?: 'code' | 'nand2tetris' | 'bhdi' | 'pattern';
   summary: BiText;
 }
 

@@ -4,6 +4,8 @@ import { EXPANSION_LEVELS_W2 } from './levelsExpansionWave2';
 import { EXPANSION_LEVELS_W3 } from './levelsExpansionWave3';
 import { EXPANSION_LEVELS_W4 } from './levelsExpansionWave4';
 import { EXPANSION_LEVELS_W5 } from './levelsExpansionWave5';
+import { CLASSIC_BOOKS_LEVELS_A } from './levelsClassicBooksA';
+import { CLASSIC_BOOKS_LEVELS_B } from './levelsClassicBooksB';
 
 export const CHAPTERS: ChapterMeta[] = [
   {
@@ -121,6 +123,62 @@ export const CHAPTERS: ChapterMeta[] = [
     summary: {
       zh: '攻克补码绝对值、取模周期、2^N 位权映射、流式最大值、双数升序排序，并编写汇编让维修机器人自主走出迷宫！',
       en: 'Master signed abs, modulo, 2^N bit masks, streaming max, 2-value sorting, and autonomous robot maze escape!',
+    },
+  },
+  {
+    id: 10,
+    title: { zh: '第十篇：《编码》专篇 · Charles Petzold', en: 'Chapter 10: CODE (Charles Petzold)' },
+    schoolStage: { zh: '《编码》硬核实操 · 8 关', en: 'CODE Masterbook · 8 Stages' },
+    era: 'pcb',
+    engine: 'digital',
+    totalGddLevels: 8,
+    storySceneId: 'ch10_intro',
+    bookSource: 'code',
+    summary: {
+      zh: '致敬 Charles Petzold 经典《编码》：从长途电报中继站、Petzold 选猫布尔机、时钟振荡器、二进制补码、D 型触发器、RAM 写译码器、自动累加机到 ASCII 第 5 位电报转大写！',
+      en: 'From Petzold’s CODE: Telegraph Relay Repeater, Cat-Selector Logic, Clock Oscillator, 2’s Complement, D-Latch, RAM Decoder, Automated Accumulator, and ASCII Bit-5 Case Converter!',
+    },
+  },
+  {
+    id: 11,
+    title: { zh: '第十一篇：《Nand2Tetris》专篇 · Hack 全栈平台', en: 'Chapter 11: Nand2Tetris (Elements of Computing Systems)' },
+    schoolStage: { zh: 'Nand2Tetris · 8 关', en: 'Nand2Tetris · 8 Stages' },
+    era: 'pcb',
+    engine: 'digital',
+    totalGddLevels: 8,
+    storySceneId: 'ch11_intro',
+    bookSource: 'nand2tetris',
+    summary: {
+      zh: '复刻《The Elements of Computing Systems》全栈路径：Mux4Way、DMux4Way、Hack ALU (zx/nx/f/no)、三级优先 PC、C-指令跳转单元、栈虚拟机 VM 与 Mult/Fill 经典汇编！',
+      en: 'Build the iconic Nand2Tetris stack: Mux4Way, DMux4Way, Hack ALU (zx/nx/f/no), Priority PC, C-Instruction Jump Unit, Stack VM, and Mult & Screen Fill!',
+    },
+  },
+  {
+    id: 12,
+    title: { zh: '第十二篇：《But How Do It Know?》专篇 · Scott-CPU', en: 'Chapter 12: But How Do It Know? (Scott-CPU)' },
+    schoolStage: { zh: 'CPU 与内存协同 · 7 关', en: 'CPU & RAM Synergy · 7 Stages' },
+    era: 'pcb',
+    engine: 'digital',
+    totalGddLevels: 7,
+    storySceneId: 'ch12_intro',
+    bookSource: 'bhdi',
+    summary: {
+      zh: '顺着 J. Clark Scott 的电路逻辑看懂计算机“到底怎么知道该干嘛”：Set/Enable 存储位、MAR 2×2 矩阵寻址、共享总线与冲突告警、Bus 1 巧计、四拍步进器、控制部矩阵与取指执行微内核！',
+      en: 'Follow J. Clark Scott’s crystal-clear CPU & RAM journey: Set/Enable R-Bit, MAR Matrix Grid, Shared Bus, Bus 1 Trick, 4-Phase Stepper, Control Matrix, and Fetch-Decode-Execute!',
+    },
+  },
+  {
+    id: 13,
+    title: { zh: '第十三篇：《The Pattern on the Stone》专篇 · 逻辑与图灵', en: 'Chapter 13: The Pattern on the Stone (Hillis)' },
+    schoolStage: { zh: '布尔 · 图灵机 · 涌现 · 7 关', en: 'Logic · Turing · Emergence · 7 Stages' },
+    era: 'pcb',
+    engine: 'digital',
+    totalGddLevels: 7,
+    storySceneId: 'ch13_intro',
+    bookSource: 'pattern',
+    summary: {
+      zh: '复盘 W. Daniel Hillis《石头上的图案》核心抽象：积木井字棋布尔规则、汉明纠错码、1-0-1 有限状态机、并行超前进位、通用图灵机纸带加法、考拉兹停机边界与 Rule 60 谢尔宾斯基元胞自动机！',
+      en: 'Master Hillis’s core abstractions: Tinkertoy Tic-Tac-Toe Logic, Hamming Parity, 1-0-1 FSM, Parallel Carry Lookahead, Turing Machine Tape Adder, Collatz Steps, and Rule-60 Cellular Automaton!',
     },
   },
 ];
@@ -1651,6 +1709,10 @@ turn_left:
     benchmarkCost: 14,
     benchmarkMetric: 145,
   },
+
+  /* ======================= CHAPTERS 10-13: 4 CS MASTERBOOKS ======================= */
+  ...CLASSIC_BOOKS_LEVELS_A,
+  ...CLASSIC_BOOKS_LEVELS_B,
 
   /* ======================= SANDBOXES ======================= */
   {

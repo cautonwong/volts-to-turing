@@ -236,4 +236,64 @@ export const CODEX_ENTRIES: CodexEntry[] = [
       en: 'Real hardware: PNG/FLAC delta predictors, TIFF RLE streams, and triple-modular radiation-hardened spacecraft firmware.',
     },
   },
+  {
+    id: 'book_code_petzold',
+    era: 'pcb',
+    chapterTag: { zh: '经典专篇 · 第十篇《编码》', en: 'Ch. 10 · CODE (Charles Petzold)' },
+    title: { zh: '《编码》核心脉络：电报 → 补码 → RAM → ASCII', en: 'CODE Core Arc: Telegraph → 2’s Complement → RAM → ASCII' },
+    formula: '-A = ~A + 1   ·   ASCII Upper = c & ~32 (0b11011111)',
+    summary: {
+      zh: 'Charles Petzold 从手电筒与摩尔斯电码出发，借电磁继电器中继站引入开关逻辑（选猫布尔题）、负反馈时钟振荡器、九的补数到二进制补码、D 型触发器、RAM 地址译码、自动累加器与 ASCII 第 5 比特大小写编码。',
+      en: 'Charles Petzold builds from flashlights and relay repeaters through Boolean cat-selection, feedback oscillators, two’s complement, D-type latches, RAM decoders, automated accumulators, and ASCII bit-5 casing.',
+    },
+    realWorldNote: {
+      zh: '推荐搭配：在本作第十篇（10-01 至 10-08）中亲手逐关复现《编码》全书最精华的 8 个硬件与编码里程碑。',
+      en: 'Play along in Chapter 10 (Stages 10-01 to 10-08) to wire and run 8 signature milestones from CODE.',
+    },
+  },
+  {
+    id: 'book_nand2tetris',
+    era: 'pcb',
+    chapterTag: { zh: '经典专篇 · 第十一篇《Nand2Tetris》', en: 'Ch. 11 · Nand2Tetris' },
+    title: { zh: '《The Elements of Computing Systems》Hack 架构', en: 'Nand2Tetris: Hack ALU, PC, CPU & Stack VM' },
+    formula: 'ALU(zx,nx,zy,ny,f,no)  ·  PC: reset > load > inc  ·  C-Jump(j1,j2,j3)',
+    summary: {
+      zh: 'Nisan & Schocken 设计的 Hack 计算机堪称教学艺术品：从 Mux4Way/DMux4Way 到仅凭 6 控制位实现 18 种运算的 Hack ALU、严格三级优先的 PC、3 位编码全部 8 种跳转的 C-指令译码器，再到两级编译的栈虚拟机 VM。',
+      en: 'Nisan & Schocken’s Hack platform spans Mux4Way/DMux4Way, the 6-control-bit Hack ALU, strict reset>load>inc PC, 3-bit C-instruction jump decoder, and the Stack Virtual Machine.',
+    },
+    realWorldNote: {
+      zh: '推荐搭配：在第十一篇（11-01 至 11-08）完整实操 Hack 硬件芯片、栈虚拟机字节码求值与 Mult/Fill 经典汇编。',
+      en: 'Play Chapter 11 (Stages 11-01 to 11-08) to build Hack chips, run the Stack VM, and conquer Mult & Screen Fill.',
+    },
+  },
+  {
+    id: 'book_but_how_do_it_know',
+    era: 'pcb',
+    chapterTag: { zh: '经典专篇 · 第十二篇《But How Do It Know?》', en: 'Ch. 12 · But How Do It Know?' },
+    title: { zh: 'Scott-CPU 与内存协同：Set/Enable、Bus 1 与步进器', en: 'Scott-CPU Synergy: Set/Enable, Bus 1 & Stepper' },
+    formula: 'BUS = (EN_A∧A) ∨ (EN_B∧B)  ·  Bus1: (B1∧¬B1_EN, B0∨B1_EN)  ·  Stepper: S1→S2→S3→S4',
+    summary: {
+      zh: 'J. Clark Scott 用零门槛直觉拆解 CPU 与 RAM 的每一次握手：每个单元只有 Set（写入）和 Enable（上总线）；MAR 行列交叉网格选中唯一 RAM 单元；Bus 1 复用主 ALU 完成 IAR+1；4 拍 Stepper 周而复始驱动取指-译码-执行！',
+      en: 'J. Clark Scott reveals how CPU and RAM coordinate: Set/Enable register bits, MAR row×col RAM selection, shared bus contention guards, the Bus 1 IAR+1 trick, and the 4-phase Stepper.',
+    },
+    realWorldNote: {
+      zh: '推荐搭配：在第十二篇（12-01 至 12-07）从零搭完 Scott-CPU 核心控制部并运行取指-译码-执行微内核。',
+      en: 'Play Chapter 12 (Stages 12-01 to 12-07) to wire Scott-CPU’s core bus/stepper and run Fetch-Decode-Execute.',
+    },
+  },
+  {
+    id: 'book_pattern_on_stone',
+    era: 'pcb',
+    chapterTag: { zh: '经典专篇 · 第十三篇《石头上的图案》', en: 'Ch. 13 · The Pattern on the Stone' },
+    title: { zh: '《石头上的图案》：有限状态机、并行计算、图灵机与涌现', en: 'The Pattern on the Stone: FSM, Parallelism, Turing & Emergence' },
+    formula: 'Hamming: P=D_i⊕D_j  ·  CLA: G1∨P1(G0∨P0·Cin)  ·  Rule60: S’ = S ⊕ (S≪1)',
+    summary: {
+      zh: 'W. Daniel Hillis 精炼串联计算机科学最深邃的抽象：木积木井字棋证明逻辑无关载体；汉明码赋予信息抗噪能力；FSM 与通用图灵机界定计算边界；超前进位展示并行威力；Rule 60 元胞自动机让极简规则涌现分形之美。',
+      en: 'W. Daniel Hillis distills CS abstractions: Tinkertoy Boolean rules, Hamming error-correcting parity, FSMs, Parallel Carry Lookahead, Universal Turing Machines, Collatz halting, and emergent Rule-60 fractals.',
+    },
+    realWorldNote: {
+      zh: '推荐搭配：在第十三篇（13-01 至 13-07）完成全部逻辑、图灵纸带与谢尔宾斯基元胞自动机复盘实战。',
+      en: 'Play Chapter 13 (Stages 13-01 to 13-07) to master Hillis’s Boolean, Turing Machine, and emergent automaton milestones.',
+    },
+  },
 ];

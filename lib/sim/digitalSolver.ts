@@ -1066,3 +1066,235 @@ export function verifyDigitalAccum2Bit(
 
   return { passed: allOk && !hasCycle, hasCycle, sequence, gateCost, maxDelay };
 }
+
+/**
+ * Gated Clock Oscillator verifier (CODE Ch. 14 — Level 10-03):
+ * When EN=1, Q toggles 1 -> 0 -> 1 -> 0; when EN=0, Q resets to 0 and stays 0.
+ */
+export function verifyDigitalGatedOscillator(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ en: 0 | 1; exp: 0 | 1 }> = [
+    { en: 1, exp: 1 },
+    { en: 1, exp: 0 },
+    { en: 1, exp: 1 },
+    { en: 1, exp: 0 },
+    { en: 0, exp: 0 },
+    { en: 0, exp: 0 },
+    { en: 1, exp: 1 },
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const outputs: Array<0 | 1> = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'EN' ? { ...c, value: step.en } : c
+    );
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    const val: 0 | 1 = outComp ? (post.outputs[outComp.id] ?? 0) : 0;
+    outputs.push(val);
+    if (val !== step.exp) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Nand2Tetris Hack 2-Bit Program Counter verifier (Level 11-05):
+ * Priority: if RST=1 -> 0; else if LOAD=1 -> [D1,D0]; else if INC=1 -> (Q+1) mod 4; else hold Q.
+ */
+export function verifyDigitalHackPc(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  sequence: number[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ rst: 0 | 1; load: 0 | 1; inc: 0 | 1; d1: 0 | 1; d0: 0 | 1; exp: number }> = [
+    { rst: 0, load: 0, inc: 1, d1: 1, d0: 1, exp: 1 }, // 0 -> 1 (inc)
+    { rst: 0, load: 0, inc: 0, d1: 1, d0: 0, exp: 1 }, // hold 1
+    { rst: 0, load: 1, inc: 1, d1: 1, d0: 1, exp: 3 }, // load overrides inc -> 3
+    { rst: 0, load: 0, inc: 1, d1: 0, d0: 0, exp: 0 }, // 3 + 1 mod 4 -> 0
+    { rst: 0, load: 1, inc: 0, d1: 1, d0: 0, exp: 2 }, // load 2
+    { rst: 1, load: 1, inc: 1, d1: 1, d0: 1, exp: 0 }, // reset overrides load & inc -> 0
+    { rst: 0, load: 0, inc: 1, d1: 0, d0: 0, exp: 1 }, // 0 -> 1
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const sequence: number[] = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) => {
+      if (c.type === 'in_bit' && c.label === 'RST') return { ...c, value: step.rst };
+      if (c.type === 'in_bit' && c.label === 'LOAD') return { ...c, value: step.load };
+      if (c.type === 'in_bit' && c.label === 'INC') return { ...c, value: step.inc };
+      if (c.type === 'in_bit' && c.label === 'D1') return { ...c, value: step.d1 };
+      if (c.type === 'in_bit' && c.label === 'D0') return { ...c, value: step.d0 };
+      return c;
+    });
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const q1 = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q1');
+    const q0 = cloned.find((c) => c.type === 'out_bit' && c.label === 'Q0');
+    const val = (q1 ? (post.outputs[q1.id] ?? 0) : 0) * 2 + (q0 ? (post.outputs[q0.id] ?? 0) : 0);
+    sequence.push(val);
+    if (val !== step.exp) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, sequence, gateCost, maxDelay };
+}
+
+/**
+ * Scott-CPU R Memory Bit with Set & Enable (But How Do It Know? — Level 12-01):
+ * SET=1 stores D; SET=0 holds Q; BUS = EN AND Q.
+ */
+export function verifyDigitalScottCell(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const seq: Array<{ d: 0 | 1; set: 0 | 1; en: 0 | 1; expBus: 0 | 1 }> = [
+    { d: 1, set: 1, en: 0, expBus: 0 }, // Store 1, bus disabled -> 0
+    { d: 0, set: 0, en: 1, expBus: 1 }, // Hold 1, bus enabled -> 1
+    { d: 0, set: 0, en: 0, expBus: 0 }, // Still holds 1, bus disabled -> 0
+    { d: 0, set: 0, en: 1, expBus: 1 }, // Re-enable bus -> still 1!
+    { d: 0, set: 1, en: 1, expBus: 0 }, // Overwrite 0, bus enabled -> 0
+    { d: 1, set: 0, en: 1, expBus: 0 }, // Hold 0 even when D=1 -> 0
+  ];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  let allOk = true;
+  const outputs: Array<0 | 1> = [];
+
+  for (const step of seq) {
+    const cloned = components.map((c) => {
+      if (c.type === 'in_bit' && c.label === 'D') return { ...c, value: step.d };
+      if (c.type === 'in_bit' && c.label === 'SET') return { ...c, value: step.set };
+      if (c.type === 'in_bit' && c.label === 'EN') return { ...c, value: step.en };
+      return c;
+    });
+    const pre = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (pre.hasCycle) hasCycle = true;
+    gateCost = pre.gateCost;
+    maxDelay = Math.max(maxDelay, pre.maxDelay);
+    delayStates = pre.nextDelayStates;
+    const post = evaluateDigitalCircuit(cloned, wires, delayStates);
+    const busComp = cloned.find((c) => c.type === 'out_bit' && c.label === 'BUS') ?? cloned.find((c) => c.type === 'out_bit');
+    const val: 0 | 1 = busComp ? (post.outputs[busComp.id] ?? 0) : 0;
+    outputs.push(val);
+    if (val !== step.expBus) allOk = false;
+  }
+
+  return { passed: allOk && !hasCycle, hasCycle, outputs, gateCost, maxDelay };
+}
+
+/**
+ * Scott-CPU 4-Phase Instruction Stepper verifier (But How Do It Know? — Level 12-05):
+ * Outputs one-hot S1, S2, S3, S4 cycling 1000 -> 0100 -> 0010 -> 0001 -> 1000 across 5 clock ticks.
+ */
+export function verifyDigitalStepper4Phase(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  phases: string[];
+  gateCost: number;
+  maxDelay: number;
+} {
+  const expected = ['1000', '0100', '0010', '0001', '1000'];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const phases: string[] = [];
+
+  for (let tick = 0; tick < 5; tick++) {
+    const res = evaluateDigitalCircuit(components, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const getBit = (lbl: string): 0 | 1 => {
+      const c = components.find((x) => x.type === 'out_bit' && x.label === lbl);
+      return c ? (res.outputs[c.id] ?? 0) : 0;
+    };
+    phases.push(`${getBit('S1')}${getBit('S2')}${getBit('S3')}${getBit('S4')}`);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && phases.every((p, idx) => p === expected[idx]);
+  return { passed, hasCycle, phases, gateCost, maxDelay };
+}
+
+/**
+ * Pattern on the Stone Finite State Machine verifier (Level 13-03):
+ * Outputs MATCH=1 on ticks where the 3-bit history [IN(t-2), IN(t-1), IN(t)] equals [1, 0, 1].
+ */
+export function verifyDigitalSeq101(
+  components: DigitalComponent[],
+  wires: CircuitWire[]
+): {
+  passed: boolean;
+  hasCycle: boolean;
+  outputs: Array<0 | 1>;
+  gateCost: number;
+  maxDelay: number;
+} {
+  const inputs: Array<0 | 1> = [1, 0, 1, 0, 1, 1, 0, 1];
+  const expected: Array<0 | 1> = [0, 0, 1, 0, 1, 0, 0, 1];
+  let delayStates: Record<string, 0 | 1> = {};
+  let hasCycle = false;
+  let gateCost = 0;
+  let maxDelay = 0;
+  const outputs: Array<0 | 1> = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    const cloned = components.map((c) =>
+      c.type === 'in_bit' && c.label === 'IN' ? { ...c, value: inputs[i] } : c
+    );
+    const res = evaluateDigitalCircuit(cloned, wires, delayStates);
+    if (res.hasCycle) hasCycle = true;
+    gateCost = res.gateCost;
+    maxDelay = Math.max(maxDelay, res.maxDelay);
+    const outComp = cloned.find((c) => c.type === 'out_bit');
+    outputs.push(outComp ? (res.outputs[outComp.id] ?? 0) : 0);
+    delayStates = res.nextDelayStates;
+  }
+
+  const passed = !hasCycle && outputs.every((v, idx) => v === expected[idx]);
+  return { passed, hasCycle, outputs, gateCost, maxDelay };
+}

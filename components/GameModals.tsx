@@ -25,6 +25,9 @@ import {
   Compass,
   Radio,
   Zap,
+  Search,
+  Download,
+  Upload,
 } from 'lucide-react';
 
 /* ===================== 1. TECH TREE / CHAPTER MAP MODAL ===================== */
@@ -54,7 +57,25 @@ export function TechTreeModal({
   const progressPct = campaignLevels.length
     ? Math.round((completedCount / campaignLevels.length) * 100)
     : 0;
-  const [chapterFilter, setChapterFilter] = useState<'all' | number | 'sandbox'>('all');
+  const [chapterFilter, setChapterFilter] = useState<'all' | 'books' | number | 'sandbox'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const matchesSearch = (lvl: GameLevel): boolean => {
+    if (!normalizedQuery) return true;
+    const haystack = [
+      lvl.code,
+      lvl.title.zh,
+      lvl.title.en,
+      lvl.subtitle.zh,
+      lvl.subtitle.en,
+      lvl.conceptTag.zh,
+      lvl.conceptTag.en,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedQuery);
+  };
 
   const isUnlocked = (lvl: GameLevel): boolean => {
     if (academyMode || lvl.objective.kind === 'sandbox') return true;
@@ -67,9 +88,12 @@ export function TechTreeModal({
   const visibleChapters =
     chapterFilter === 'all'
       ? CHAPTERS
-      : typeof chapterFilter === 'number'
-        ? CHAPTERS.filter((ch) => ch.id === chapterFilter)
-        : [];
+      : chapterFilter === 'books'
+        ? CHAPTERS.filter((ch) => Boolean(ch.bookSource))
+        : typeof chapterFilter === 'number'
+          ? CHAPTERS.filter((ch) => ch.id === chapterFilter)
+          : [];
+  const bookLevelsCount = campaignLevels.filter((l) => l.chapterId >= 10).length;
 
   return (
     <div
@@ -89,8 +113,8 @@ export function TechTreeModal({
             </h2>
             <p className="text-xs text-[#94a3b8] mt-0.5">
               {lang === 'zh'
-                ? '打通初中物理电学 → 高中/大学电路模电 → CMOS 半导体 → 数字逻辑 → ARC-8 汇编与算法全链路'
-                : 'Middle School Electricity → Analog & CMOS → Digital Logic → ARC-8 CPU & Classic Algorithms'}
+                ? '打通电学模电 → CMOS → 数字逻辑 → ARC-8 汇编，并囊括《编码》《Nand2Tetris》《But How Do It Know?》《石头上的图案》四大经典专篇'
+                : 'Electricity → CMOS → Digital → ARC-8 CPU + Dedicated Tracks for CODE, Nand2Tetris, But How Do It Know? & The Pattern on the Stone'}
             </p>
           </div>
 
@@ -188,7 +212,7 @@ export function TechTreeModal({
                 id: 'turing_complete',
                 icon: Trophy,
                 label: lang === 'zh' ? '图灵完备' : 'Turing Complete',
-                sub: lang === 'zh' ? '迷宫突围通关' : 'Stage 9-08',
+                sub: lang === 'zh' ? '迷宫突围通关' : 'Stage 9-12',
                 unlocked: Boolean(scores['7-06']?.completed),
               },
             ].map((badge) => {
@@ -222,6 +246,22 @@ export function TechTreeModal({
             })}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="relative flex-1 min-w-[180px] max-w-xs mr-1">
+              <Search className="w-3.5 h-3.5 text-[#64748b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  lang === 'zh'
+                    ? '搜索关卡/书名/知识点 (如 编码、Nand2Tetris、Stepper、图灵机)'
+                    : 'Search stage, book or topic (e.g. CODE, Hack ALU, Stepper, Turing)'
+                }
+                aria-label={lang === 'zh' ? '搜索关卡或知识点' : 'Search stages or topics'}
+                data-testid="techtree-search"
+                className="w-full pl-8 pr-2.5 py-1 text-xs bg-[#141d25] border border-[#263544] focus:border-[#e0a84b] rounded text-[#f3efe6] placeholder:text-[#64748b] focus:outline-none"
+              />
+            </div>
             <button
               type="button"
               onClick={() => setChapterFilter('all')}
@@ -233,20 +273,54 @@ export function TechTreeModal({
             >
               {lang === 'zh' ? `全部 (${campaignLevels.length})` : `All (${campaignLevels.length})`}
             </button>
-            {CHAPTERS.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setChapterFilter(ch.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
-                  chapterFilter === ch.id
-                    ? 'bg-[#e0a84b] border-[#e0a84b] text-[#111820] font-semibold'
-                    : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
-                }`}
-              >
-                {lang === 'zh' ? `第${ch.id}篇` : `Ch ${ch.id}`}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => setChapterFilter('books')}
+              data-testid="techtree-books-filter"
+              className={`px-2.5 py-1 text-xs font-semibold rounded border transition-colors cursor-pointer ${
+                chapterFilter === 'books'
+                  ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c]'
+                  : 'bg-[#132230] border-[#38bdf8]/40 text-[#7dd3fc] hover:border-[#38bdf8]'
+              }`}
+            >
+              {lang === 'zh' ? `四大经典专篇 (${bookLevelsCount})` : `4 CS Classics (${bookLevelsCount})`}
+            </button>
+            {CHAPTERS.map((ch) => {
+              const shortLabel =
+                ch.bookSource === 'code'
+                  ? lang === 'zh'
+                    ? '《编码》'
+                    : 'CODE'
+                  : ch.bookSource === 'nand2tetris'
+                    ? 'Nand2Tetris'
+                    : ch.bookSource === 'bhdi'
+                      ? 'How Do It Know'
+                      : ch.bookSource === 'pattern'
+                        ? lang === 'zh'
+                          ? '石头上的图案'
+                          : 'Pattern/Stone'
+                        : lang === 'zh'
+                          ? `第${ch.id}篇`
+                          : `Ch ${ch.id}`;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => setChapterFilter(ch.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded border transition-colors cursor-pointer ${
+                    chapterFilter === ch.id
+                      ? ch.bookSource
+                        ? 'bg-[#38bdf8] border-[#38bdf8] text-[#09131c] font-semibold'
+                        : 'bg-[#e0a84b] border-[#e0a84b] text-[#111820] font-semibold'
+                      : ch.bookSource
+                        ? 'bg-[#132230] border-[#264159] text-[#bae6fd] hover:border-[#38bdf8]'
+                        : 'bg-[#162029] border-[#263544] text-[#94a3b8] hover:text-[#f8fafc] hover:border-[#64748b]'
+                  }`}
+                >
+                  {shortLabel}
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => setChapterFilter('sandbox')}
@@ -265,6 +339,8 @@ export function TechTreeModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {visibleChapters.map((ch) => {
             const chLevels = campaignLevels.filter((l) => l.chapterId === ch.id);
+            const filteredLevels = chLevels.filter(matchesSearch);
+            if (normalizedQuery && filteredLevels.length === 0) return null;
             return (
               <section key={ch.id} className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#23313f]">
@@ -297,9 +373,10 @@ export function TechTreeModal({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {chLevels.map((lvl) => {
+                  {filteredLevels.map((lvl) => {
                     const unlocked = isUnlocked(lvl);
-                    const done = Boolean(scores[lvl.id]?.completed);
+                    const rec = scores[lvl.id];
+                    const done = Boolean(rec?.completed);
                     const active = lvl.id === currentLevelId;
                     return (
                       <button
@@ -328,7 +405,14 @@ export function TechTreeModal({
                               : ''}
                           </span>
                           {done ? (
-                            <CheckCircle2 className="w-4 h-4 text-[#22c55e] shrink-0" />
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums text-[#4ade80]">
+                              {rec && (
+                                <span>
+                                  {rec.bestCost}/{rec.bestMetric}
+                                </span>
+                              )}
+                              <CheckCircle2 className="w-4 h-4 text-[#22c55e] shrink-0" />
+                            </span>
                           ) : !unlocked ? (
                             <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
                           ) : null}
@@ -871,14 +955,34 @@ export function PauseModal({
   onResume,
   onRestart,
   onOpenTechTree,
+  onExportSave,
+  onImportSave,
   onReturnTitle,
 }: {
   lang: Lang;
   onResume: () => void;
   onRestart: () => void;
   onOpenTechTree: () => void;
+  onExportSave: () => void;
+  onImportSave: (jsonText: string) => boolean;
   onReturnTitle: () => void;
 }) {
+  const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle');
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ok = onImportSave(String(reader.result ?? ''));
+      setImportStatus(ok ? 'ok' : 'err');
+    };
+    reader.onerror = () => setImportStatus('err');
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
@@ -914,6 +1018,52 @@ export function PauseModal({
           >
             <span>{lang === 'zh' ? '打开科技树' : 'Open Tech Tree'}</span>
           </button>
+
+          {/* Local Save Backup & Restore */}
+          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#22303d]">
+            <button
+              type="button"
+              onClick={onExportSave}
+              data-testid="export-save-btn"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#162029] hover:bg-[#1e2c38] text-[#cbd5e1] border border-[#2a3947] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#e0a84b]" />
+              <span>{lang === 'zh' ? '导出存档' : 'Export Save'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              data-testid="import-save-btn"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#162029] hover:bg-[#1e2c38] text-[#cbd5e1] border border-[#2a3947] rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#22c55e]" />
+              <span>{lang === 'zh' ? '导入存档' : 'Import Save'}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileChange}
+              className="hidden"
+              aria-label={lang === 'zh' ? '选择存档 JSON 文件' : 'Select save JSON file'}
+            />
+          </div>
+          {importStatus !== 'idle' && (
+            <div
+              className={`text-xs font-medium ${
+                importStatus === 'ok' ? 'text-[#4ade80]' : 'text-[#f87171]'
+              }`}
+            >
+              {importStatus === 'ok'
+                ? lang === 'zh'
+                  ? '存档导入成功！进度已恢复。'
+                  : 'Save restored successfully!'
+                : lang === 'zh'
+                  ? '存档文件格式无效，请选择导出的 JSON 文件。'
+                  : 'Invalid save file format.'}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={onReturnTitle}
