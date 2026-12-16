@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import ChunkRecovery from '@/components/ChunkRecovery';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         suppressHydrationWarning
         className="font-sans antialiased bg-[#11161b] text-[#f3efe6] overflow-hidden select-none"
       >
+        <ChunkRecovery />
         {children}
       </body>
     </html>
