@@ -206,4 +206,34 @@ export const CODEX_ENTRIES: CodexEntry[] = [
       en: 'Real hardware: historic architectures like EDSAC and MOS 6502 centered all arithmetic around an Accumulator register.',
     },
   },
+  {
+    id: 'control_unit_irq',
+    era: 'pcb',
+    chapterTag: { zh: '处理器内核 · 第六篇完结', en: 'Ch. 6 Complete · CPU Control & IRQ' },
+    title: { zh: '主控单元 (CU)、桶形移位器与优先中断', en: 'Control Unit (CU), Barrel Shifter & Priority IRQ' },
+    formula: 'OVF = (SA≡SB)∧(SA⊕SR)  ·  B1 = I3+I2  ·  CU = ¬HALT ∧ Dec(OP)',
+    summary: {
+      zh: '控制单元将机器码高 2 位翻译为写寄存器、ALU、总线搬运与跳转使能线；桶形移位器单拍完成 ×2；优先中断编码器确保多外设告警时最高优先级通道先获响应。',
+      en: 'The Control Unit translates opcodes into datapath control lines gated by HALT; barrel shifters multiply by 2 in one cycle; priority encoders arbitrate simultaneous hardware IRQs.',
+    },
+    realWorldNote: {
+      zh: '实物形态：74HC148 优先编码器、RISC-V 硬连线译码控制单元与现代 ARM Cortex-M NVIC 中断控制器。',
+      en: 'Real hardware: 74HC148 priority encoders, RISC-V hardwired control units, and ARM Cortex-M NVIC interrupt controllers.',
+    },
+  },
+  {
+    id: 'compression_bithacks',
+    era: 'pcb',
+    chapterTag: { zh: '算法与系统 · 第七～九篇完结', en: 'Ch. 7–9 Complete · Systems & Compression' },
+    title: { zh: '位运算神技、游程/差分编码与中值滤波', en: 'Bit Hacks, Delta/RLE Encoding & Median-3' },
+    formula: 'Pow2 ⇔ x&(x-1)==0  ·  N² = Σ(2k-1)  ·  Δx = x[i] - x[i-1]',
+    summary: {
+      zh: '仅凭 8 位寄存器与极简指令集，也能实现 O(1) 2 的幂判定、无乘法器平方运算、航天遥测差分/游程压缩，以及滤除宇宙射线脉冲干扰的三样本中位数滤波器！',
+      en: 'Even on an 8-bit CPU, classic algorithms unlock O(1) power-of-two checks, multiplier-free squares, Delta/RLE telemetry compression, and cosmic-ray-proof Median-3 filtering!',
+    },
+    realWorldNote: {
+      zh: '实物形态：PNG/FLAC 差分预测编码、BMP/TIFF 游程压缩，以及深空探测器三模冗余抗辐射滤波固件。',
+      en: 'Real hardware: PNG/FLAC delta predictors, TIFF RLE streams, and triple-modular radiation-hardened spacecraft firmware.',
+    },
+  },
 ];

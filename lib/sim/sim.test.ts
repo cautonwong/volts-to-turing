@@ -7,7 +7,7 @@ import {
 } from './mnaSolver';
 import { evaluateDigitalCircuit } from './digitalSolver';
 import { assembleArc8, runArc8IoTests, runArc8MazeTest } from './arc8Cpu';
-import { LEVELS, MAZE_LEVEL_GRID } from '../data/levels';
+import { CHAPTERS, LEVELS, MAZE_LEVEL_GRID, getLevelById } from '../data/levels';
 import { verifyLevel } from './levelChecker';
 
 test('MNA Engine A: Ohm’s Law exact current and power calculation', () => {
@@ -266,16 +266,50 @@ test('Wave 4 Milestones: KVL, RC Discharge, 2-Bit Subtractor, SR Latch, Resettab
   }
 });
 
-test('All 100 Campaign Levels: Initial state fails (real puzzle) and Reference Solution passes', () => {
-  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
-  assert.equal(campaignLevels.length, 100, 'Should have 100 playable campaign levels');
+test('Wave 5 Final Milestones: Overflow, Barrel SHL, Priority IRQ, Master CU, Power-of-Two, Square, RLE & Median-3', () => {
+  const wave5Ids = [
+    '6-11',
+    '6-12',
+    '6-13',
+    '6-14',
+    '7-11',
+    '7-12',
+    '7-13',
+    '7-14',
+    '8-09',
+    '8-10',
+    '9-09',
+    '9-10',
+    '9-11',
+    '9-12',
+  ];
+  for (const id of wave5Ids) {
+    const lvl = getLevelById(id);
+    assert.equal(lvl.id, id, `Expected Wave 5 level ${id} to exist`);
+    const sol = verifyLevel({
+      level: lvl,
+      digitalComponents: lvl.solutionDigital?.components,
+      digitalWires: lvl.solutionDigital?.wires,
+      assemblyCode: lvl.solutionAssembly,
+    });
+    assert.equal(sol.passed, true, `Wave 5 level ${id} solution should pass: ${sol.summaryEn}`);
+  }
+});
 
-  // Verify Chapters 1–5 are all 100% complete
-  assert.equal(campaignLevels.filter((l) => l.chapterId === 1).length, 12, 'Ch 1 = 12/12');
-  assert.equal(campaignLevels.filter((l) => l.chapterId === 2).length, 16, 'Ch 2 = 16/16');
-  assert.equal(campaignLevels.filter((l) => l.chapterId === 3).length, 12, 'Ch 3 = 12/12');
-  assert.equal(campaignLevels.filter((l) => l.chapterId === 4).length, 15, 'Ch 4 = 15/15');
-  assert.equal(campaignLevels.filter((l) => l.chapterId === 5).length, 11, 'Ch 5 = 11/11');
+test('All 114 Campaign Levels (100% GDD): Every chapter complete, starter fails, reference solution passes', () => {
+  const campaignLevels = LEVELS.filter((l) => l.objective.kind !== 'sandbox');
+  assert.equal(campaignLevels.length, 114, 'Should have 114 playable campaign levels (100% GDD)');
+
+  // Verify every single chapter 1–9 is 100% complete with unique IDs
+  const seenIds = new Set<string>();
+  for (const l of campaignLevels) {
+    assert.equal(seenIds.has(l.id), false, `Duplicate level id: ${l.id}`);
+    seenIds.add(l.id);
+  }
+  for (const ch of CHAPTERS) {
+    const chCount = campaignLevels.filter((l) => l.chapterId === ch.id).length;
+    assert.equal(chCount, ch.totalGddLevels, `Ch ${ch.id} = ${chCount}/${ch.totalGddLevels}`);
+  }
 
   for (const lvl of campaignLevels) {
     const initialOutcome = verifyLevel({

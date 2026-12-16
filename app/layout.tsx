@@ -1,27 +1,5 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans, Noto_Sans_SC, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-const notoSansSC = Noto_Sans_SC({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-cjk',
-  display: 'swap',
-});
-
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-mono',
-  display: 'swap',
-});
 
 export const metadata: Metadata = {
   title: '伏特到图灵 · Volts to Turing',
@@ -43,17 +21,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="zh-CN"
-      className={`${plusJakarta.variable} ${notoSansSC.variable} ${ibmPlexMono.variable}`}
-    >
+    <html lang="zh-CN" suppressHydrationWarning>
       <body
         suppressHydrationWarning
         className="font-sans antialiased bg-[#11161b] text-[#f3efe6] overflow-hidden select-none"
-        style={{
-          fontFamily:
-            'var(--font-display), var(--font-cjk), system-ui, -apple-system, sans-serif',
-        }}
       >
         {children}
       </body>

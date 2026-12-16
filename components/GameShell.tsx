@@ -160,6 +160,9 @@ export default function GameShell() {
     new Array(48).fill(0)
   );
 
+  // Guard persistence until initial client-side save hydration finishes
+  const hasHydratedSaveRef = useRef(false);
+
   // Hydrate saved progress + check ?autostart=1 asynchronously after mount
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -174,6 +177,8 @@ export default function GameShell() {
         }
       } catch {
         // Ignore corrupt storage
+      } finally {
+        hasHydratedSaveRef.current = true;
       }
 
       const params = new URLSearchParams(window.location.search);
@@ -184,8 +189,9 @@ export default function GameShell() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Persist progress to localStorage
+  // Persist progress to localStorage (only after initial load completes)
   useEffect(() => {
+    if (!hasHydratedSaveRef.current) return;
     try {
       localStorage.setItem(
         STORAGE_KEY,
@@ -200,6 +206,20 @@ export default function GameShell() {
   useEffect(() => {
     document.body.dataset.state = screen;
   }, [screen]);
+
+  // Ignore bare DOM Event promise rejections (e.g. HMR WebSocket disconnects in preview iframes)
+  useEffect(() => {
+    const onUnhandledRejection = (ev: PromiseRejectionEvent) => {
+      if (ev.reason instanceof Event) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener('unhandledrejection', onUnhandledRejection, true);
+    return () => {
+      window.removeEventListener('unhandledrejection', onUnhandledRejection, true);
+    };
+  }, []);
 
   // Load level starter data explicitly on level transition or reset
   const loadLevelData = useCallback((targetLevelId: string) => {

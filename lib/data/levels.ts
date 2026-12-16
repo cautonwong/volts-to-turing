@@ -3,6 +3,7 @@ import { EXPANSION_LEVELS } from './levelsExpansion';
 import { EXPANSION_LEVELS_W2 } from './levelsExpansionWave2';
 import { EXPANSION_LEVELS_W3 } from './levelsExpansionWave3';
 import { EXPANSION_LEVELS_W4 } from './levelsExpansionWave4';
+import { EXPANSION_LEVELS_W5 } from './levelsExpansionWave5';
 
 export const CHAPTERS: ChapterMeta[] = [
   {
@@ -1400,6 +1401,10 @@ export const LEVELS: GameLevel[] = [
   EXPANSION_LEVELS_W4['6-08'],
   EXPANSION_LEVELS_W4['6-09'],
   EXPANSION_LEVELS_W4['6-10'],
+  EXPANSION_LEVELS_W5['6-11'],
+  EXPANSION_LEVELS_W5['6-12'],
+  EXPANSION_LEVELS_W5['6-13'],
+  EXPANSION_LEVELS_W5['6-14'],
 
   /* ======================= CHAPTER 7: ARC-8 CPU & ASSEMBLY ======================= */
   {
@@ -1532,6 +1537,10 @@ loop:
   EXPANSION_LEVELS_W4['7-08'],
   EXPANSION_LEVELS_W4['7-09'],
   EXPANSION_LEVELS_W4['7-10'],
+  EXPANSION_LEVELS_W5['7-11'],
+  EXPANSION_LEVELS_W5['7-12'],
+  EXPANSION_LEVELS_W5['7-13'],
+  EXPANSION_LEVELS_W5['7-14'],
 
   /* ======================= CHAPTER 8: ADVANCED ARC-8 ALGORITHMS ======================= */
   EXPANSION_LEVELS_W2['8-01'],
@@ -1542,6 +1551,8 @@ loop:
   EXPANSION_LEVELS_W4['8-06'],
   EXPANSION_LEVELS_W4['8-07'],
   EXPANSION_LEVELS_W4['8-08'],
+  EXPANSION_LEVELS_W5['8-09'],
+  EXPANSION_LEVELS_W5['8-10'],
 
   /* ======================= CHAPTER 9: DATA STRUCTURES & FINAL ESCAPE ======================= */
   EXPANSION_LEVELS_W3['9-01'],
@@ -1551,9 +1562,13 @@ loop:
   EXPANSION_LEVELS_W3['9-05'],
   EXPANSION_LEVELS_W4['9-07'],
   EXPANSION_LEVELS_W4['9-08'],
+  EXPANSION_LEVELS_W5['9-09'],
+  EXPANSION_LEVELS_W5['9-10'],
+  EXPANSION_LEVELS_W5['9-11'],
+  EXPANSION_LEVELS_W5['9-12'],
   {
     id: '7-06',
-    code: '9-08',
+    code: '9-12',
     chapterId: 9,
     era: 'pcb',
     engine: 'assembly',
