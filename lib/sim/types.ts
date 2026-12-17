@@ -79,6 +79,43 @@ export interface ParametricLabSpec {
   playMode?: ParametricPlayMode;
   faultLabel?: BiText;
   blindControlKey?: 'a' | 'b' | 'c';
+  /** Step 1: Predict-Observe-Explain causal intuition challenge */
+  prediction?: MasteryPredictionSpec;
+  /** Step 3 (T2–T4): Real-world sudden load/condition adaptation challenge */
+  fieldChallenge?: FieldChallengeSpec;
+  /** Step 4: Real-world rule & application mastery takeaway card */
+  takeaway?: MasteryTakeawaySpec;
+}
+
+export type ParametricLabPhase = 'predict' | 'calibrate' | 'field';
+export type MasteryGrade = 'master' | 'engineer';
+
+export interface MasteryPredictionSpec {
+  prompt: BiText;
+  options: [BiText, BiText, BiText];
+  correctIndex: 0 | 1 | 2;
+  demoBefore: ParametricLabState;
+  demoAfter: ParametricLabState;
+  explanation: BiText;
+}
+
+export interface FieldChallengeSpec {
+  incidentTitle: BiText;
+  incidentPrompt: BiText;
+  lockedKey?: 'a' | 'b' | 'c';
+  startState: ParametricLabState;
+  solutionState: ParametricLabState;
+  targetMin: number;
+  targetMax: number;
+  secondaryMin?: number;
+  secondaryMax?: number;
+  requiresFaultRepair?: boolean;
+  faultLabel?: BiText;
+}
+
+export interface MasteryTakeawaySpec {
+  coreRule: BiText;
+  realWorldApp: BiText;
 }
 
 export interface ParametricLabState {
@@ -367,7 +404,9 @@ export interface LevelObjectiveCheck {
     | 'analog_cmos_nand'
     | 'analog_hvdc_efficiency'
     | 'analog_rectifier_filter'
+    | 'analog_chesterton_fence'
     | 'digital_truth_table'
+    | 'digital_chesterton_fence'
     | 'digital_delay_1tick'
     | 'digital_pulse_stretch'
     | 'digital_consec_ones'
@@ -396,6 +435,10 @@ export interface LevelObjectiveCheck {
   targetMin?: number;
   targetMax?: number;
   targetCount?: number;
+  maxComponents?: number;
+  maxPowerW?: number;
+  surgeVoltage?: number;
+  requireReverseSafe?: boolean;
   truthTable?: TruthTableRow[];
   ioTests?: Array<{ inputs: number[]; expectedOutputs: number[] }>;
 }
@@ -488,4 +531,36 @@ export interface LevelScoreRecord {
   bestCost: number;
   bestMetric: number;
   completedAt: number;
+  masteryGrade?: MasteryGrade;
+  feynmanPassed?: boolean;
+}
+
+export interface FeynmanOption {
+  kind: 'truth' | 'jargon' | 'myth';
+  text: BiText;
+  feedback: BiText;
+}
+
+export interface FeynmanQuizSpec {
+  prompt: BiText;
+  options: [FeynmanOption, FeynmanOption, FeynmanOption];
+  correctIndex: 0 | 1 | 2;
+}
+
+export interface InertiaTaxAudit {
+  userCost: number;
+  minCost: number;
+  extraCost: number;
+  idiotIndex: number;
+  verdict: 'minimal' | 'lean' | 'bloated';
+  summaryZh: string;
+  summaryEn: string;
+}
+
+export interface DistrictFirstPrinciplesDossier {
+  districtId: DistrictId;
+  trueGoal: BiText;
+  verifiedFacts: BiText[];
+  commonMyths: BiText[];
+  chestertonFence: BiText;
 }

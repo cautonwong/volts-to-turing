@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import Image from 'next/image';
 import titleKeyArt from '@/src/assets/images/title_key_art_1797384013992.jpg';
 import { Lang } from '@/lib/sim/types';
-import { Globe, Play, GraduationCap, Wrench, Network, Zap } from 'lucide-react';
+import { Globe, Play, GraduationCap, Wrench, Network, Zap, Flame } from 'lucide-react';
 
 interface TitleScreenProps {
   lang: Lang;
@@ -14,6 +14,8 @@ interface TitleScreenProps {
   onOpenSandbox: () => void;
   onOpenAtlas: () => void;
   onOpenKingdom: () => void;
+  onOpenMegaProjects?: () => void;
+  megaStarsCount?: number;
   completedCount: number;
   totalCampaignCount: number;
 }
@@ -26,6 +28,8 @@ export default function TitleScreen({
   onOpenSandbox,
   onOpenAtlas,
   onOpenKingdom,
+  onOpenMegaProjects,
+  megaStarsCount = 0,
   completedCount,
   totalCampaignCount,
 }: TitleScreenProps) {
@@ -72,8 +76,22 @@ export default function TitleScreen({
         />
       </div>
 
-      {/* Top-right Electric City 1000-Stage Map, Electricity Atlas & language toggle */}
+      {/* Top-right Mega-Projects, Electric City 1000-Stage Map, Electricity Atlas & language toggle */}
       <div className="absolute top-6 right-8 z-20 flex items-center gap-2.5">
+        {onOpenMegaProjects && (
+          <button
+            type="button"
+            onClick={onOpenMegaProjects}
+            data-testid="title-open-megaprojects"
+            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold tracking-wide text-[#86efac] bg-[#132c22]/95 hover:bg-[#18392c] border border-[#22c55e]/60 rounded-md shadow-md transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Flame className="w-3.5 h-3.5 text-[#4ade80]" />
+            <span>
+              {lang === 'zh' ? '沉浸工程战役' : 'Mega-Projects'}
+              {megaStarsCount > 0 ? ` · ${megaStarsCount}/18★` : ''}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenKingdom}

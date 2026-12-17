@@ -13,6 +13,10 @@ import {
   getLevelById,
 } from '@/lib/data/levels';
 import {
+  CHESTERTON_FENCE_LEVELS,
+  getDistrictFirstPrinciplesDossier,
+} from '@/lib/data/firstPrinciples';
+import {
   AcademicTier,
   DistrictId,
   Lang,
@@ -20,9 +24,15 @@ import {
   ParametricPlayMode,
 } from '@/lib/sim/types';
 import {
+  AlertTriangle,
+  Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
+  FileText,
   Search,
+  ShieldAlert,
   Sparkles,
   Star,
   X,
@@ -48,12 +58,22 @@ export function ElectricKingdomModal({
   const [activeDistrictId, setActiveDistrictId] = useState<DistrictId>(
     currentLvl.districtId ?? 'p00_what_is_electricity'
   );
+  const [activeView, setActiveView] = useState<'district' | 'chesterton'>(
+    currentLvl.id.startsWith('fp-') ? 'chesterton' : 'district'
+  );
+  const [showDossier, setShowDossier] = useState(true);
   const [tierFilter, setTierFilter] = useState<'all' | AcademicTier>('all');
   const [modeFilter, setModeFilter] = useState<'all' | ParametricPlayMode>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandAllHandcrafted, setExpandAllHandcrafted] = useState(false);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const chestertonDone = useMemo(
+    () =>
+      CHESTERTON_FENCE_LEVELS.filter((l) => Boolean(scores[l.id]?.completed))
+        .length,
+    [scores]
+  );
 
   // Grand 1,000-stage completion counter
   const totalStages = ALL_1000_CAMPAIGN_LEVELS.length;
@@ -61,6 +81,13 @@ export function ElectricKingdomModal({
     () =>
       ALL_1000_CAMPAIGN_LEVELS.filter((l) => Boolean(scores[l.id]?.completed))
         .length,
+    [scores]
+  );
+  const masterTotal = useMemo(
+    () =>
+      ALL_1000_CAMPAIGN_LEVELS.filter(
+        (l) => scores[l.id]?.masteryGrade === 'master'
+      ).length,
     [scores]
   );
   const totalPct = totalStages
@@ -175,6 +202,21 @@ export function ElectricKingdomModal({
           </div>
 
           <div className="flex items-center gap-3">
+            <div
+              className="hidden sm:flex px-3 py-1.5 rounded-lg bg-[#1d1607] border border-[#eab308]/45 items-center gap-2"
+              data-testid="kingdom-master-count"
+            >
+              <Award className="w-4 h-4 text-[#fde047]" />
+              <div className="text-right">
+                <div className="text-[10px] text-[#fde68a] leading-none">
+                  {lang === 'zh' ? '原理大师印章' : 'Master Seals'}
+                </div>
+                <div className="font-mono text-xs font-bold tabular-nums text-[#fef9c3] mt-0.5">
+                  {masterTotal}
+                </div>
+              </div>
+            </div>
+
             <div
               className="px-3 py-1.5 rounded-lg bg-[#0b131b] border border-[#243647] flex items-center gap-2.5"
               data-testid="kingdom-total-progress"
@@ -300,14 +342,51 @@ export function ElectricKingdomModal({
 
         {/* ==================== MAIN 2-COLUMN WORLD MAP ==================== */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* LEFT: 14 DISTRICTS RAIL */}
+          {/* LEFT: CHESTERTON WING + 14 DISTRICTS RAIL */}
           <aside
             className="w-56 sm:w-68 shrink-0 bg-[#0b1219] border-r border-[#1e2d3b] overflow-y-auto p-2.5 space-y-1.5"
             data-testid="kingdom-districts-list"
           >
+            {/* First Principles Deconstruction Wing Entry */}
+            <button
+              type="button"
+              data-testid="kingdom-chesterton-tab"
+              onClick={() => {
+                setSearchQuery('');
+                setActiveView('chesterton');
+              }}
+              className={`w-full text-left px-2.5 py-2.5 rounded-lg border transition-colors cursor-pointer mb-2 ${
+                !normalizedQuery && activeView === 'chesterton'
+                  ? 'bg-[#2a1d0b] border-[#f59e0b] ring-1 ring-[#f59e0b]/40'
+                  : 'bg-[#1a150c] border-[#523912] hover:border-[#f59e0b]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
+                  <span className="text-xs font-bold text-[#fef3c7] truncate">
+                    {lang === 'zh'
+                      ? '切斯特顿栅栏 · 拆解专项'
+                      : "Chesterton's Fence Wing"}
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] font-bold tabular-nums text-[#fbbf24] shrink-0">
+                  {chestertonDone}/{CHESTERTON_FENCE_LEVELS.length}
+                </span>
+              </div>
+              <div className="text-[10px] text-[#fcd34d]/80 mt-1 leading-snug">
+                {lang === 'zh'
+                  ? '第一性原理特训 · 删祖母小烤盘、留安全护栏'
+                  : 'First Principles · Cut Inertia Tax, Keep Guards'}
+              </div>
+            </button>
+
             {ELECTRIC_DISTRICTS.map((d) => {
               const st = districtStats.get(d.id)!;
-              const isSelected = !normalizedQuery && activeDistrict.id === d.id;
+              const isSelected =
+                !normalizedQuery &&
+                activeView === 'district' &&
+                activeDistrict.id === d.id;
               const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
               return (
                 <button
@@ -316,6 +395,7 @@ export function ElectricKingdomModal({
                   data-testid={`kingdom-district-${d.id}`}
                   onClick={() => {
                     setSearchQuery('');
+                    setActiveView('district');
                     setActiveDistrictId(d.id);
                     setExpandAllHandcrafted(false);
                   }}
@@ -361,10 +441,105 @@ export function ElectricKingdomModal({
             })}
           </aside>
 
-          {/* RIGHT: DISTRICT CONCEPTS (4-STAR CARDS) + SIGNATURE HANDCRAFTED LABS */}
+          {/* RIGHT: CHESTERTON WING OR DISTRICT CONCEPTS + ONE-PAGE DOSSIER */}
           <main className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+            {!normalizedQuery && activeView === 'chesterton' ? (
+              <section
+                data-testid="chesterton-wing-panel"
+                className="space-y-4"
+              >
+                <div className="p-4 rounded-xl bg-[#1b160c] border border-[#f59e0b]/50 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert className="w-5 h-5 text-[#fbbf24]" />
+                      <h3 className="text-base sm:text-lg font-bold text-[#fef3c7]">
+                        {lang === 'zh'
+                          ? '切斯特顿栅栏 vs 祖母小烤盘 · 第一性原理拆解专项'
+                          : "Chesterton's Fence vs. Grandma's Roasting Pan Labs"}
+                      </h3>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-[#fbbf24]">
+                      {chestertonDone} / {CHESTERTON_FENCE_LEVELS.length}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#fde68a]/90 leading-relaxed">
+                    {lang === 'zh'
+                      ? '拆旧电路前先查清每个元件的初衷：删掉毫无意义的「祖母小烤盘」（历史冗余、惯性税、空转功耗），但绝不能误删「切斯特顿栅栏」（防浪涌限流、防反接保护、不可省的核心逻辑）！以下 6 关全部运行真实 SPICE 故障压力测试与布尔真值表校验。'
+                      : "Before dismantling a legacy circuit, verify why each part exists: strip out pointless 'Grandma's Roasting Pans' (inertia tax & dummy loads) while preserving true 'Chesterton's Fences' (surge limiters, reverse-polarity guards, minimal logic). All 6 labs run live fault stress tests."}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {CHESTERTON_FENCE_LEVELS.map((lvl) => {
+                    const rec = scores[lvl.id];
+                    const done = Boolean(rec?.completed);
+                    const isCurrent = lvl.id === currentLevelId;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        data-testid={`chesterton-stage-${lvl.id}`}
+                        onClick={() => {
+                          onSelectLevel(lvl.id);
+                          onClose();
+                        }}
+                        className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-[#251d0e] border-[#fbbf24] ring-1 ring-[#fbbf24]/50'
+                            : done
+                              ? 'bg-[#0d2418] border-[#22c55e]/55 hover:border-[#22c55e]'
+                              : 'bg-[#121c27] border-[#283a4d] hover:border-[#f59e0b]'
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 text-[10px] font-mono font-bold rounded bg-[#3b2908] text-[#fde047] border border-[#eab308]/45">
+                              {lvl.code} ·{' '}
+                              {lvl.engine === 'analog'
+                                ? lang === 'zh'
+                                  ? 'MNA 压力仿真'
+                                  : 'MNA Stress Sim'
+                                : lang === 'zh'
+                                  ? '数字真值表'
+                                  : 'Truth Table Sim'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {rec?.feynmanPassed && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-[#0c2e1c] text-[#4ade80] border border-[#22c55e]/50">
+                                  {lang === 'zh' ? '费曼已验真' : 'Feynman ✓'}
+                                </span>
+                              )}
+                              {done && (
+                                <CheckCircle2 className="w-4 h-4 text-[#4ade80] shrink-0" />
+                              )}
+                            </div>
+                          </div>
+                          <h4 className="text-sm font-bold text-[#faf6ee]">
+                            {lvl.title[lang]}
+                          </h4>
+                          <p className="text-xs text-[#94a3b8] leading-relaxed">
+                            {lvl.subtitle[lang]}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[#1e2d3b]">
+                          <span className="text-[#fbbf24] font-medium truncate">
+                            {lvl.conceptTag[lang]}
+                          </span>
+                          <span className="font-mono text-[#7dd3fc] shrink-0 ml-2">
+                            {lang === 'zh' ? '进入拆解 →' : 'Inspect →'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              <>
             {/* Active District Hero Header (when not searching globally) */}
             {!normalizedQuery ? (
+              <>
               <div
                 className="p-4 rounded-xl bg-[#131f2b] border border-[#253647] flex flex-wrap items-center justify-between gap-4"
                 style={{ borderLeftWidth: 4, borderLeftColor: activeDistrict.accentHex }}
@@ -410,6 +585,103 @@ export function ElectricKingdomModal({
                   </div>
                 </div>
               </div>
+
+              {/* One-Page First Principles District Dossier */}
+              {(() => {
+                const dossier = getDistrictFirstPrinciplesDossier(
+                  activeDistrict.id
+                );
+                return (
+                  <div
+                    data-testid="district-fp-dossier"
+                    className="rounded-xl bg-[#0c1620] border border-[#253d52] overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowDossier((v) => !v)}
+                      aria-expanded={showDossier}
+                      className="w-full px-4 py-2.5 flex items-center justify-between gap-2 bg-[#11202e] hover:bg-[#152839] transition-colors cursor-pointer text-left"
+                    >
+                      <span className="inline-flex items-center gap-2 text-xs font-bold text-[#7dd3fc]">
+                        <FileText className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                        <span>
+                          {lang === 'zh'
+                            ? '一页纸第一性拆题档案 · 先看墙上的孔，再核实事实'
+                            : 'One-Page First Principles Dossier · True Goal & Ground Truth'}
+                        </span>
+                      </span>
+                      {showDossier ? (
+                        <ChevronUp className="w-4 h-4 text-[#94a3b8] shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-[#94a3b8] shrink-0" />
+                      )}
+                    </button>
+
+                    {showDossier && (
+                      <div className="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        <div className="space-y-2">
+                          <div className="p-2.5 rounded-lg bg-[#0b131b] border border-[#1f3447]">
+                            <div className="text-[11px] font-bold text-[#38bdf8] mb-1">
+                              {lang === 'zh'
+                                ? '① 真目标（墙上的孔，不含方案词）'
+                                : '1. True Goal (Hole in the Wall)'}
+                            </div>
+                            <p className="text-[#e2e8f0] leading-relaxed">
+                              {dossier.trueGoal[lang]}
+                            </p>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-[#0b131b] border border-[#1f3447]">
+                            <div className="text-[11px] font-bold text-[#4ade80] mb-1">
+                              {lang === 'zh'
+                                ? '② 亲自核实的底层事实底座'
+                                : '2. Verified Ground-Truth Facts'}
+                            </div>
+                            <ul className="space-y-1 text-[#cbd5e1] leading-relaxed list-disc pl-4">
+                              {dossier.verifiedFacts.map((f, i) => (
+                                <li key={i}>{f[lang]}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="p-2.5 rounded-lg bg-[#1a1309] border border-[#523912]">
+                            <div className="text-[11px] font-bold text-[#fbbf24] flex items-center gap-1 mb-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {lang === 'zh'
+                                  ? '③ 警惕隐形抄作业假设（先划掉再动手）'
+                                  : '3. Watch Out for Hidden Assumptions'}
+                              </span>
+                            </div>
+                            <ul className="space-y-1 text-[#fde68a]/90 leading-relaxed list-disc pl-4">
+                              {dossier.commonMyths.map((m, i) => (
+                                <li key={i}>{m[lang]}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-[#1a0f12] border border-[#5c202a]">
+                            <div className="text-[11px] font-bold text-[#fda4af] flex items-center gap-1 mb-1">
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {lang === 'zh'
+                                  ? '④ 本区切斯特顿护栏（先查初衷再拆）'
+                                  : "4. District Chesterton's Fence"}
+                              </span>
+                            </div>
+                            <p className="text-[#fecdd3]/90 leading-relaxed">
+                              {dossier.chestertonFence[lang]}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              </>
             ) : (
               <div className="text-xs text-[#94a3b8] flex items-center justify-between">
                 <span>
@@ -603,6 +875,8 @@ export function ElectricKingdomModal({
                 </div>
               )}
             </section>
+              </>
+            )}
           </main>
         </div>
       </div>

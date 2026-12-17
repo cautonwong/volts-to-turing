@@ -24,6 +24,17 @@ import {
   ELECTRIC_KINGDOM_CONCEPTS,
   ELECTRIC_KINGDOM_LEVELS,
 } from '../data/electricKingdomCatalog';
+import {
+  calculateMasteryGrade,
+  getLevelMasteryTakeaway,
+} from '../data/masteryCurriculum';
+import {
+  CHESTERTON_FENCE_LEVELS,
+  computeInertiaTaxAudit,
+  getDistrictFirstPrinciplesDossier,
+  getFeynmanQuizForLevel,
+} from '../data/firstPrinciples';
+import { evaluateParametricPhysics } from './parametricPhysics';
 import { verifyLevel } from './levelChecker';
 
 test('MNA Engine A: Ohm’s Law exact current and power calculation', () => {
@@ -579,3 +590,265 @@ test('Electric City 4-Mode Differentiation: Direct Explore, Fault Diagnosis, Bli
     );
   }
 });
+
+test('4-Step Mastery Loop: 840 POE Predictions, 630 T2-T4 Field Incidents, 1000 Takeaway Cards & Mastery Grade', () => {
+  assert.equal(
+    calculateMasteryGrade({ firstTryPrediction: true, usedHint: false }),
+    'master'
+  );
+  assert.equal(
+    calculateMasteryGrade({ firstTryPrediction: false, usedHint: false }),
+    'engineer'
+  );
+  assert.equal(
+    calculateMasteryGrade({ firstTryPrediction: true, usedHint: true }),
+    'engineer'
+  );
+
+  let t1Count = 0;
+  let fieldCount = 0;
+
+  for (const lvl of ELECTRIC_KINGDOM_LEVELS) {
+    const spec = lvl.parametricSpec!;
+    assert.ok(spec.prediction, `${lvl.id} must have a POE prediction`);
+    assert.equal(spec.prediction.options.length, 3);
+    assert.ok(
+      spec.prediction.prompt.zh.length > 5 && spec.prediction.prompt.en.length > 5,
+      `${lvl.id} prediction prompt must be bilingual`
+    );
+
+    // Mathematically verify POE prediction answer against live physics evaluator!
+    const beforeEv = evaluateParametricPhysics(spec, spec.prediction.demoBefore);
+    const afterEv = evaluateParametricPhysics(spec, spec.prediction.demoAfter);
+    const relDelta =
+      (afterEv.primaryValue - beforeEv.primaryValue) /
+      Math.max(1e-6, Math.abs(beforeEv.primaryValue));
+    const expectedIdx: 0 | 1 | 2 =
+      relDelta > 0.02 ? 0 : relDelta < -0.02 ? 2 : 1;
+    assert.equal(
+      spec.prediction.correctIndex,
+      expectedIdx,
+      `${lvl.id} POE correctIndex must match exact physics delta (${beforeEv.primaryValue} -> ${afterEv.primaryValue})`
+    );
+
+    if (lvl.tier === 1) {
+      t1Count++;
+      assert.equal(
+        spec.fieldChallenge,
+        undefined,
+        `${lvl.id} Tier 1 stage should keep fast 2-step rhythm without Step 3`
+      );
+    } else {
+      fieldCount++;
+      const fc = spec.fieldChallenge;
+      assert.ok(fc, `${lvl.id} Tier ${lvl.tier} stage must have a Step 3 Field Incident`);
+      assert.ok(
+        fc.lockedKey === 'a' || fc.lockedKey === 'b' || fc.lockedKey === 'c',
+        `${lvl.id} fieldChallenge must lock one disturbance axis`
+      );
+
+      // Step 3 startState MUST fail
+      const startRes = verifyLevel({
+        level: lvl,
+        parametricState: fc.startState,
+        parametricPhase: 'field',
+      });
+      assert.equal(
+        startRes.passed,
+        false,
+        `${lvl.id} Step 3 startState must fail before rescue`
+      );
+
+      // Step 2 calibrate solution MUST NOT trivially pass Step 3!
+      const calResInField = verifyLevel({
+        level: lvl,
+        parametricState: lvl.solutionParametric!,
+        parametricPhase: 'field',
+      });
+      assert.equal(
+        calResInField.passed,
+        false,
+        `${lvl.id} Step 2 calibrate solution must not trivially pass Step 3 incident`
+      );
+
+      // Step 3 solutionState MUST pass with lockedKey preserved!
+      assert.equal(
+        fc.solutionState[fc.lockedKey],
+        fc.startState[fc.lockedKey],
+        `${lvl.id} Step 3 solution must preserve locked disturbance value`
+      );
+      const solRes = verifyLevel({
+        level: lvl,
+        parametricState: fc.solutionState,
+        parametricPhase: 'field',
+      });
+      assert.equal(
+        solRes.passed,
+        true,
+        `${lvl.id} Step 3 solutionState must pass field verification (${solRes.summaryEn})`
+      );
+    }
+  }
+
+  assert.equal(t1Count, 210, 'Expected 210 Tier 1 stages');
+  assert.equal(fieldCount, 630, 'Expected 630 Tier 2-4 Field Incident stages');
+
+  // Verify ALL 1,000 campaign stages produce a non-empty bilingual Mastery Takeaway Card
+  for (const lvl of ALL_1000_CAMPAIGN_LEVELS) {
+    const takeaway = getLevelMasteryTakeaway(lvl);
+    assert.ok(
+      takeaway.coreRule.zh.length > 6 && takeaway.coreRule.en.length > 6,
+      `${lvl.id} must have bilingual coreRule`
+    );
+    assert.ok(
+      takeaway.realWorldApp.zh.length > 6 && takeaway.realWorldApp.en.length > 6,
+      `${lvl.id} must have bilingual realWorldApp`
+    );
+  }
+});
+
+test('First Principles System: 6 Chesterton Fence stress labs, 1006 Feynman quizzes, Inertia Tax audit & 14 District Dossiers', () => {
+  // 1. All 6 Chesterton Fence labs resolve and pass/fail with real physics!
+  assert.equal(CHESTERTON_FENCE_LEVELS.length, 6);
+  for (const lvl of CHESTERTON_FENCE_LEVELS) {
+    assert.equal(getLevelById(lvl.id).id, lvl.id);
+
+    // Initial bloated circuit MUST FAIL (caught by Grandma's Roasting Pan budget/power check)
+    const initRes = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.initialAnalog?.components ?? [],
+      analogWires: lvl.initialAnalog?.wires ?? [],
+      digitalComponents: lvl.initialDigital?.components ?? [],
+      digitalWires: lvl.initialDigital?.wires ?? [],
+    });
+    assert.equal(
+      initRes.passed,
+      false,
+      `${lvl.id} initial bloated circuit must FAIL until Grandma's Roasting Pan is removed`
+    );
+
+    // Minimal reference solution MUST PASS and earn 'minimal' Inertia Tax audit
+    const solRes = verifyLevel({
+      level: lvl,
+      analogComponents: lvl.solutionAnalog?.components ?? [],
+      analogWires: lvl.solutionAnalog?.wires ?? [],
+      digitalComponents: lvl.solutionDigital?.components ?? [],
+      digitalWires: lvl.solutionDigital?.wires ?? [],
+    });
+    assert.equal(
+      solRes.passed,
+      true,
+      `${lvl.id} minimal solution must PASS stress tests (${solRes.summaryEn})`
+    );
+    const audit = computeInertiaTaxAudit(lvl, solRes.cost);
+    assert.equal(
+      audit.verdict,
+      'minimal',
+      `${lvl.id} minimal solution should have zero inertia tax`
+    );
+  }
+
+  // 2. Actively deleting Chesterton's Fence MUST FAIL real MNA / Digital stress tests!
+  // fp-01: Deleting series surge resistor r_fence (direct bat -> bulb1 -> bat) burns out!
+  const fp01 = getLevelById('fp-01');
+  const fp01NoFence = verifyLevel({
+    level: fp01,
+    analogComponents: fp01.solutionAnalog!.components.filter((c) => c.id !== 'r_fence'),
+    analogWires: [
+      { id: 'w1', fromComp: 'bat', fromPin: 0, toComp: 'bulb1', toPin: 0 },
+      { id: 'w2', fromComp: 'bulb1', fromPin: 1, toComp: 'bat', toPin: 1 },
+    ],
+  });
+  assert.equal(
+    fp01NoFence.passed,
+    false,
+    'fp-01 must FAIL if surge-limiting Chesterton Fence resistor is removed'
+  );
+
+  // fp-02: Deleting reverse-polarity guard diode d_fence fails -12V reverse stress!
+  const fp02 = getLevelById('fp-02');
+  const fp02NoDiode = verifyLevel({
+    level: fp02,
+    analogComponents: fp02.solutionAnalog!.components.filter((c) => c.id !== 'd_fence'),
+    analogWires: [
+      { id: 'w1', fromComp: 'bat', fromPin: 0, toComp: 'r_lim', toPin: 0 },
+      { id: 'w2', fromComp: 'r_lim', fromPin: 1, toComp: 'bulb1', toPin: 0 },
+      { id: 'w3', fromComp: 'bulb1', fromPin: 1, toComp: 'bat', toPin: 1 },
+    ],
+  });
+  assert.equal(
+    fp02NoDiode.passed,
+    false,
+    'fp-02 must FAIL under -12V reverse polarity test if diode Chesterton Fence is deleted'
+  );
+
+  // fp-03: Deleting EITHER diode OR surge resistor fails dual stress test!
+  const fp03 = getLevelById('fp-03');
+  const fp03NoDiode = verifyLevel({
+    level: fp03,
+    analogComponents: fp03.solutionAnalog!.components.filter((c) => c.id !== 'd_fence'),
+    analogWires: [
+      { id: 'w1', fromComp: 'bat', fromPin: 0, toComp: 'r_fence', toPin: 0 },
+      { id: 'w2', fromComp: 'r_fence', fromPin: 1, toComp: 'bulb1', toPin: 0 },
+      { id: 'w3', fromComp: 'bulb1', fromPin: 1, toComp: 'bat', toPin: 1 },
+    ],
+  });
+  assert.equal(fp03NoDiode.passed, false, 'fp-03 must FAIL without diode fence');
+
+  const fp03NoRes = verifyLevel({
+    level: fp03,
+    analogComponents: fp03.solutionAnalog!.components.filter((c) => c.id !== 'r_fence'),
+    analogWires: [
+      { id: 'w1', fromComp: 'bat', fromPin: 0, toComp: 'd_fence', toPin: 0 },
+      { id: 'w2', fromComp: 'd_fence', fromPin: 1, toComp: 'bulb1', toPin: 0 },
+      { id: 'w3', fromComp: 'bulb1', fromPin: 1, toComp: 'bat', toPin: 1 },
+    ],
+  });
+  assert.equal(fp03NoRes.passed, false, 'fp-03 must FAIL under 20V surge without resistor fence');
+
+  // fp-05: Deleting all NOT gates (direct wire inA -> outY) fails truth table!
+  const fp05 = getLevelById('fp-05');
+  const fp05Direct = verifyLevel({
+    level: fp05,
+    digitalComponents: fp05.solutionDigital!.components.filter((c) => c.id !== 'n1'),
+    digitalWires: [{ id: 'w1', fromComp: 'inA', fromPin: 0, toComp: 'outY', toPin: 0 }],
+  });
+  assert.equal(fp05Direct.passed, false, 'fp-05 must FAIL if the last NOT gate is deleted');
+
+  // 3. Feynman Plain-Language Quiz across ALL 1,000 campaign levels + 6 Chesterton labs
+  for (const lvl of [...ALL_1000_CAMPAIGN_LEVELS, ...CHESTERTON_FENCE_LEVELS]) {
+    const q = getFeynmanQuizForLevel(lvl);
+    assert.equal(q.options.length, 3, `${lvl.id} Feynman quiz must have 3 options`);
+    const kinds = new Set(q.options.map((o) => o.kind));
+    assert.ok(
+      kinds.has('truth') && kinds.has('jargon') && kinds.has('myth'),
+      `${lvl.id} Feynman quiz must include truth, jargon, and myth`
+    );
+    assert.equal(
+      q.options[q.correctIndex].kind,
+      'truth',
+      `${lvl.id} Feynman correctIndex must point to truth option`
+    );
+    for (const opt of q.options) {
+      assert.ok(opt.text.zh.length > 4 && opt.text.en.length > 4);
+      assert.ok(opt.feedback.zh.length > 6 && opt.feedback.en.length > 6);
+    }
+  }
+
+  // 4. One-Page First Principles Dossiers for ALL 14 districts
+  for (const d of ELECTRIC_DISTRICTS) {
+    const dos = getDistrictFirstPrinciplesDossier(d.id);
+    assert.equal(dos.districtId, d.id);
+    assert.ok(dos.trueGoal.zh.length > 8 && dos.trueGoal.en.length > 8);
+    assert.ok(dos.verifiedFacts.length >= 2);
+    assert.ok(dos.commonMyths.length >= 1);
+    assert.ok(dos.chestertonFence.zh.length > 8 && dos.chestertonFence.en.length > 8);
+  }
+
+  // 5. Inertia Tax Audit verdicts
+  assert.equal(computeInertiaTaxAudit(fp01, fp01.benchmarkCost).verdict, 'minimal');
+  assert.equal(computeInertiaTaxAudit(fp01, fp01.benchmarkCost + 1).verdict, 'lean');
+  assert.equal(computeInertiaTaxAudit(fp01, fp01.benchmarkCost + 5).verdict, 'bloated');
+});
+
+

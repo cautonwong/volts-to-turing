@@ -12,7 +12,8 @@ export type BootIntent =
   | 'academy'
   | 'sandbox'
   | 'kingdom'
-  | 'atlas';
+  | 'atlas'
+  | 'megaprojects';
 
 const STORAGE_KEY = 'volts_to_turing_save_v1';
 
@@ -38,6 +39,7 @@ const GameShell = dynamic(() => import('./GameShell'), {
 export default function AppEntry() {
   const [lang, setLang] = useState<Lang>('zh');
   const [completedCount, setCompletedCount] = useState(0);
+  const [megaStarsCount, setMegaStarsCount] = useState(0);
   const [bootIntent, setBootIntent] = useState<BootIntent | null>(null);
 
   useEffect(() => {
@@ -59,13 +61,26 @@ export default function AppEntry() {
             ).length;
             setCompletedCount(done);
           }
+          if (parsed.megaRecords && typeof parsed.megaRecords === 'object') {
+            const stars = Object.values(parsed.megaRecords).reduce(
+              (sum: number, rec) =>
+                sum +
+                (rec && typeof rec === 'object'
+                  ? Number((rec as { bestStars?: number }).bestStars ?? 0)
+                  : 0),
+              0
+            );
+            setMegaStarsCount(stars);
+          }
         }
       } catch {
         // Ignore corrupt localStorage
       }
 
       const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
+      if (params.get('mode') === 'megaprojects') {
+        setBootIntent('megaprojects');
+      } else if (params.get('autostart') === '1') {
         setBootIntent('campaign');
       }
     }, 0);
@@ -102,6 +117,8 @@ export default function AppEntry() {
         onOpenSandbox={() => setBootIntent('sandbox')}
         onOpenAtlas={() => setBootIntent('atlas')}
         onOpenKingdom={() => setBootIntent('kingdom')}
+        onOpenMegaProjects={() => setBootIntent('megaprojects')}
+        megaStarsCount={megaStarsCount}
         completedCount={completedCount}
         totalCampaignCount={1000}
       />

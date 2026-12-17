@@ -12,6 +12,7 @@ import {
   ELECTRIC_DISTRICTS,
   ELECTRIC_KINGDOM_LEVELS,
 } from './electricKingdomCatalog';
+import { CHESTERTON_FENCE_LEVELS } from './firstPrinciples';
 
 export const CHAPTERS: ChapterMeta[] = [
   {
@@ -1899,6 +1900,11 @@ for (const lvl of LEVELS) {
 for (const lvl of ELECTRIC_KINGDOM_LEVELS) {
   LEVEL_BY_ID_MAP.set(lvl.id, lvl);
 }
+for (const lvl of CHESTERTON_FENCE_LEVELS) {
+  LEVEL_BY_ID_MAP.set(lvl.id, lvl);
+}
+
+export { CHESTERTON_FENCE_LEVELS };
 
 export function getLevelById(id: string): GameLevel {
   return LEVEL_BY_ID_MAP.get(id) ?? LEVELS[0];

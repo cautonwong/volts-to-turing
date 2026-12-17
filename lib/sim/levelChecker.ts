@@ -29,6 +29,7 @@ import {
 } from './mnaSolver';
 import { evaluateMicroLab } from './microPhysics';
 import { evaluateParametricPhysics } from './parametricPhysics';
+import { getActiveParametricSpec } from '../data/masteryCurriculum';
 import {
   AnalogComponent,
   CircuitWire,
@@ -36,6 +37,7 @@ import {
   DigitalComponent,
   GameLevel,
   MicroLabState,
+  ParametricLabPhase,
   ParametricLabState,
   TruthTableRow,
 } from './types';
@@ -66,6 +68,7 @@ export function verifyLevel(params: {
   level: GameLevel;
   microState?: MicroLabState;
   parametricState?: ParametricLabState;
+  parametricPhase?: ParametricLabPhase;
   analogComponents?: AnalogComponent[];
   analogWires?: CircuitWire[];
   analogTransientV?: Record<string, number>;
@@ -106,7 +109,11 @@ export function verifyLevel(params: {
   if (level.engine === 'parametric' && level.parametricSpec) {
     const pState = params.parametricState ??
       level.initialParametric ?? { a: 0, b: 0, c: 0 };
-    const res = evaluateParametricPhysics(level.parametricSpec, pState);
+    const activeSpec = getActiveParametricSpec(
+      level.parametricSpec,
+      params.parametricPhase ?? 'calibrate'
+    );
+    const res = evaluateParametricPhysics(activeSpec, pState);
     return {
       passed: res.passed,
       summaryZh: res.summaryZh,
@@ -1029,6 +1036,105 @@ export function verifyLevel(params: {
         };
       }
 
+      case 'analog_chesterton_fence': {
+        const bat = comps.find((c) => c.type === 'battery');
+        const bulbs = comps.filter((c) => c.type === 'bulb');
+        const targetBulbs = obj.targetCount ?? 1;
+        const litCount = bulbs.filter((b) => {
+          const r = sim.components[b.id];
+          return r && !r.burnedOut && (r.brightness ?? 0) >= 0.35;
+        }).length;
+
+        if (!bat || sim.shortCircuit || sim.anyBurnedOut || litCount < targetBulbs) {
+          return {
+            passed: false,
+            summaryZh: sim.anyBurnedOut
+              ? '【误拆切斯特顿栅栏！】删掉限流保护后，常态电压下灯泡电流超标当场烧毁！拆旧电路前务必先核实保护元件的初衷！'
+              : sim.shortCircuit
+                ? '检测到电源短路！请检查导线连接。'
+                : '常态供电未通过：请确保电源与照明灯泡形成完整工作回路并安全点亮。',
+            summaryEn: sim.anyBurnedOut
+              ? '[Chesterton’s Fence Broken!] Removing the limiter burned out the lamp even at nominal voltage!'
+              : sim.shortCircuit
+                ? 'Short circuit detected! Check wiring.'
+                : 'Nominal test failed: ensure the lamp lights cleanly.',
+            cost,
+            metric: powerMetric,
+          };
+        }
+
+        // Stress Test A: High-Voltage Surge (verifies current-limiting Chesterton's Fence!)
+        if (obj.surgeVoltage !== undefined) {
+          const surgeSim = solveAnalogCircuit(
+            comps.map((c) =>
+              c.id === bat.id ? { ...c, voltage: obj.surgeVoltage } : c
+            ),
+            wires
+          );
+          if (surgeSim.shortCircuit || surgeSim.anyBurnedOut) {
+            return {
+              passed: false,
+              summaryZh: `【误拆切斯特顿栅栏！】常态 12V 看似能亮，但触发「${obj.surgeVoltage}V 电网浪涌冲击」瞬间烧毁灯泡！切勿乱删限流保护电阻！`,
+              summaryEn: `[Chesterton’s Fence Broken!] Lit at 12V, but burned out instantly under the ${obj.surgeVoltage}V surge stress test! Keep the limiting guard!`,
+              cost,
+              metric: powerMetric,
+            };
+          }
+        }
+
+        // Stress Test B: Reverse Polarity (verifies diode Chesterton's Fence!)
+        if (obj.requireReverseSafe) {
+          const revSim = solveAnalogCircuit(
+            comps.map((c) =>
+              c.id === bat.id ? { ...c, voltage: -(c.voltage ?? 12) } : c
+            ),
+            wires
+          );
+          const revLeaked = bulbs.some(
+            (b) => Math.abs(revSim.components[b.id]?.current ?? 0) > 0.015
+          );
+          if (revSim.shortCircuit || revLeaked) {
+            return {
+              passed: false,
+              summaryZh:
+                '【误拆切斯特顿栅栏！】正向 12V 能亮，但一遇「电瓶意外反接 -12V」反向电流立刻直灌负载！你误删或旁路了防反接二极管护栏！',
+              summaryEn:
+                '[Chesterton’s Fence Broken!] Forward 12V works, but -12V reverse polarity leaked current straight through the load! Keep the reverse-guard diode in series!',
+              cost,
+              metric: powerMetric,
+            };
+          }
+        }
+
+        // Inertia Tax Audit: Must cut Grandma's Roasting Pan (component bloat & dummy heat!)
+        if (obj.maxComponents !== undefined && comps.length > obj.maxComponents) {
+          return {
+            passed: false,
+            summaryZh: `【还留着祖母的小烤盘！】常态与极端冲击测试全部稳住，但板上还有多余历史冗余元件（当前 ${comps.length} 个，第一性极简底线 ≤ ${obj.maxComponents} 个）！请继续瘦身挤掉惯性税！`,
+            summaryEn: `[Grandma’s Roasting Pan Still Attached!] Normal & stress tests passed, but ${comps.length} parts remain (First Principles max ≤ ${obj.maxComponents}). Cut the bloat!`,
+            cost,
+            metric: powerMetric,
+          };
+        }
+        if (obj.maxPowerW !== undefined && sim.totalPower > obj.maxPowerW) {
+          return {
+            passed: false,
+            summaryZh: `【热损耗惯性税超标！】当前总功耗 ${sim.totalPower.toFixed(1)}W（目标 ≤ ${obj.maxPowerW}W），请删除白白发热的冗余支路！`,
+            summaryEn: `[Thermal Inertia Tax Too High!] Total power is ${sim.totalPower.toFixed(1)}W (max ≤ ${obj.maxPowerW}W). Remove dummy heater branches!`,
+            cost,
+            metric: powerMetric,
+          };
+        }
+
+        return {
+          passed: true,
+          summaryZh: `第一性拆解全通！已彻底砍掉“祖母小烤盘”（仅 ${comps.length} 元件，总功耗 ${sim.totalPower.toFixed(1)}W），同时完好保住“切斯特顿护栏”扛住全部极端冲击！`,
+          summaryEn: `First Principles deconstruction passed! Cut Grandma’s Roasting Pan (${comps.length} parts, ${sim.totalPower.toFixed(1)}W) while keeping every safety fence intact under stress!`,
+          cost,
+          metric: powerMetric,
+        };
+      }
+
       default:
         return {
           passed: false,
@@ -1044,6 +1150,56 @@ export function verifyLevel(params: {
   if (level.engine === 'digital') {
     const comps = params.digitalComponents ?? [];
     const wires = params.digitalWires ?? [];
+
+    if (obj.kind === 'digital_chesterton_fence') {
+      const table = obj.truthTable ?? [];
+      const res = verifyDigitalTruthTable(comps, wires, table, params.customIcs);
+      if (res.hasCycle) {
+        return {
+          passed: false,
+          summaryZh: '检测到零延迟组合逻辑环路！请检查导线连接。',
+          summaryEn: 'Zero-delay combinational cycle detected! Check wiring.',
+          cost: res.gateCost,
+          metric: res.maxDelay,
+          truthRows: res.rows,
+          hasCycle: true,
+        };
+      }
+      if (!res.passed) {
+        return {
+          passed: false,
+          summaryZh:
+            '【误拆核心逻辑护栏！】瘦身过度导致真值表功能被破坏！请核对每一行真值事实，保住不可化简的核心逻辑门。',
+          summaryEn:
+            '[Core Logic Fence Broken!] Over-trimming broke the required truth table! Keep the essential irreducible logic.',
+          cost: res.gateCost,
+          metric: res.maxDelay,
+          truthRows: res.rows,
+        };
+      }
+      const gateCount = comps.filter(
+        (c) => c.type !== 'in_bit' && c.type !== 'out_bit'
+      ).length;
+      const maxGates = obj.maxComponents ?? level.benchmarkCost;
+      if (gateCount > maxGates) {
+        return {
+          passed: false,
+          summaryZh: `【还留着祖母的小烤盘！】真值表已全对，但电路里仍藏着冗余逻辑门（当前 ${gateCount} 门，第一性极简底线 ≤ ${maxGates} 门），请继续化简挤掉惯性税！`,
+          summaryEn: `[Grandma’s Roasting Pan Remains!] Truth table passes, but ${gateCount} gates remain (First Principles minimum ≤ ${maxGates}). Simplify further!`,
+          cost: gateCount,
+          metric: res.maxDelay,
+          truthRows: res.rows,
+        };
+      }
+      return {
+        passed: true,
+        summaryZh: `第一性逻辑瘦身完美通关！真值表全绿，且逻辑门已压至理论极简底线（仅 ${gateCount} 门 · 延迟 ${res.maxDelay}ns）！`,
+        summaryEn: `First Principles reduction passed! Truth table 100% green at theoretical minimum (${gateCount} gate · ${res.maxDelay}ns delay)!`,
+        cost: gateCount,
+        metric: res.maxDelay,
+        truthRows: res.rows,
+      };
+    }
 
     if (obj.kind === 'digital_latch') {
       const res = verifyDigitalLatch(comps, wires);

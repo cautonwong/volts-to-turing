@@ -2,20 +2,26 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PLAY_MODE_META, TIER_META } from '@/lib/data/electricKingdomCatalog';
+import { getActiveParametricSpec } from '@/lib/data/masteryCurriculum';
 import { evaluateParametricPhysics } from '@/lib/sim/parametricPhysics';
 import { soundFx } from '@/lib/sim/soundFx';
 import {
   AcademicTier,
   Lang,
+  ParametricLabPhase,
   ParametricLabSpec,
   ParametricLabState,
 } from '@/lib/sim/types';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
+  Flame,
   Hand,
+  HelpCircle,
+  Lock,
   Sparkles,
   Wrench,
   Zap,
@@ -24,11 +30,13 @@ import {
 interface ParametricLabCanvasProps {
   spec: ParametricLabSpec;
   state: ParametricLabState;
+  phase?: ParametricLabPhase;
   tier?: AcademicTier;
   districtStreet?: string;
   accentHex?: string;
   lang: Lang;
   onChange: (next: ParametricLabState) => void;
+  onCompletePrediction?: (firstTryCorrect: boolean) => void;
 }
 
 /** Convert optical wavelength in nm (380..750nm visible, plus UV/IR tint) to RGB hex */
@@ -47,33 +55,49 @@ function wavelengthToColor(nm: number): string {
 export default function ParametricLabCanvas({
   spec,
   state,
+  phase = 'calibrate',
   tier = 2,
   districtStreet,
   accentHex = '#38bdf8',
   lang,
   onChange,
+  onCompletePrediction,
 }: ParametricLabCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showFormulaT1, setShowFormulaT1] = useState(false);
   const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
+  const [pickedOptionIdx, setPickedOptionIdx] = useState<number | null>(null);
+  const [hadWrongPrediction, setHadWrongPrediction] = useState(false);
+
+  const activeSpec = useMemo(
+    () => getActiveParametricSpec(spec, phase),
+    [spec, phase]
+  );
+
+  const lockedKey: 'a' | 'b' | 'c' | undefined =
+    phase === 'field' ? spec.fieldChallenge?.lockedKey : undefined;
 
   const evalRes = useMemo(
-    () => evaluateParametricPhysics(spec, state),
-    [spec, state]
+    () => evaluateParametricPhysics(activeSpec, state),
+    [activeSpec, state]
   );
 
   // Keep latest values in refs for smooth 60fps canvas animation without restarting RAF
   const stateRef = useRef(state);
-  const specRef = useRef(spec);
+  const specRef = useRef(activeSpec);
   const evalRef = useRef(evalRes);
   const accentRef = useRef(accentHex);
+  const phaseRef = useRef(phase);
+  const lockedKeyRef = useRef(lockedKey);
 
   useEffect(() => {
     stateRef.current = state;
-    specRef.current = spec;
+    specRef.current = activeSpec;
     evalRef.current = evalRes;
     accentRef.current = accentHex;
-  }, [state, spec, evalRes, accentHex]);
+    phaseRef.current = phase;
+    lockedKeyRef.current = lockedKey;
+  }, [state, activeSpec, evalRes, accentHex, phase, lockedKey]);
 
   const handleRepairFault = useCallback(() => {
     soundFx.playFaultRepair();
@@ -82,6 +106,7 @@ export default function ParametricLabCanvas({
 
   const applyCanvasDirectInteraction = useCallback(
     (clientX: number, clientY: number, isInitialClick: boolean) => {
+      if (phaseRef.current === 'predict') return;
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -94,6 +119,7 @@ export default function ParametricLabCanvas({
       const curState = stateRef.current;
       const sp = specRef.current;
       const ev = evalRef.current;
+      const locked = lockedKeyRef.current;
 
       // 1. Clicking directly on the pulsing hardware fault node repairs it immediately!
       if (ev.faultActive && isInitialClick) {
@@ -105,8 +131,9 @@ export default function ParametricLabCanvas({
         }
       }
 
-      // Snap helper for any control key
+      // Snap helper for any control key (respects Field Incident disturbance lock)
       const setControlFrac = (key: 'a' | 'b' | 'c', frac: number) => {
+        if (locked === key) return;
         const ctrl = sp.controls.find((c) => c.key === key);
         if (!ctrl) return;
         const clamped = Math.max(0, Math.min(1, frac));
@@ -122,12 +149,10 @@ export default function ParametricLabCanvas({
 
       const kind = sp.formulaKind;
       if (kind === 'coulomb_force') {
-        // Drag distance from center adjusts charge separation r (control c)
         const maxHalf = Math.min(w * 0.34, 240);
         const frac = Math.min(1, Math.max(0, Math.abs(x - cx) / maxHalf));
-        setControlFrac('c', frac);
+        setControlFrac(locked === 'c' ? 'a' : 'c', frac);
       } else if (kind === 'capacitor_geo') {
-        // Drag vertically adjusts plate gap d (b), horizontally adjusts area A (a)
         const gapFrac = Math.min(1, Math.max(0, Math.abs(y - cy) / Math.min(h * 0.32, 110)));
         const areaFrac = Math.min(1, Math.max(0, Math.abs(x - cx) / Math.min(w * 0.34, 220)));
         const ctrlA = sp.controls[0];
@@ -139,30 +164,28 @@ export default function ParametricLabCanvas({
         };
         onChange({
           ...curState,
-          a: snapVal(ctrlA, areaFrac),
-          b: snapVal(ctrlB, gapFrac),
+          a: locked === 'a' ? curState.a : snapVal(ctrlA, areaFrac),
+          b: locked === 'b' ? curState.b : snapVal(ctrlB, gapFrac),
         });
       } else if (kind === 'rlc_resonance' || kind === 'rc_transient') {
         const plotW = Math.min(w * 0.78, 560);
         const px0 = cx - plotW / 2;
-        setControlFrac('c', (x - px0) / plotW);
+        setControlFrac(locked === 'c' ? 'a' : 'c', (x - px0) / plotW);
       } else if (kind === 'solar_mppt' || kind === 'buck_pwm') {
         const plotW = Math.min(w * 0.78, 560);
         const px0 = cx - plotW / 2;
-        setControlFrac('b', (x - px0) / plotW);
+        setControlFrac(locked === 'b' ? 'a' : 'b', (x - px0) / plotW);
       } else if (kind === 'photon_quantum') {
-        // Left-to-right along rainbow spectrum maps violet (high eV) -> red (low eV)
         const barW = Math.min(w * 0.72, 460);
         const barX = cx - barW / 2;
         const nmFrac = Math.max(0, Math.min(1, (x - barX) / barW));
-        setControlFrac('a', 1 - nmFrac);
+        setControlFrac(locked === 'a' ? 'b' : 'a', 1 - nmFrac);
       } else if (kind === 'hv_transmission') {
         const spanW = Math.min(w * 0.64, 460);
-        setControlFrac('b', (x - (cx - spanW / 2)) / spanW);
+        setControlFrac(locked === 'b' ? 'a' : 'b', (x - (cx - spanW / 2)) / spanW);
       } else {
-        // Universal horizontal drag tunes primary physical knob A
         const spanW = Math.min(w * 0.66, 480);
-        setControlFrac('a', (x - (cx - spanW / 2)) / spanW);
+        setControlFrac(locked === 'a' ? 'b' : 'a', (x - (cx - spanW / 2)) / spanW);
       }
     },
     [handleRepairFault, onChange]
@@ -1100,22 +1123,47 @@ export default function ParametricLabCanvas({
   }, [lang]);
 
   const tierInfo = TIER_META[tier];
-  const playMode = spec.playMode ?? 'direct_explore';
+  const playMode = activeSpec.playMode ?? 'direct_explore';
   const modeMeta = PLAY_MODE_META[playMode];
+  const hasPrediction = Boolean(spec.prediction);
+  const hasFieldChallenge = Boolean(spec.fieldChallenge);
+  const prediction = spec.prediction;
+  const fieldChallenge = spec.fieldChallenge;
 
-  // Visual target meter gauge mapping primaryValue against [targetMin, targetMax]
-  const meterSpanMin = Math.min(spec.targetMin * 0.4, 0);
-  const meterSpanMax = Math.max(spec.targetMax * 1.6, spec.targetMax + 1);
+  // Visual target meter gauge mapping primaryValue against activeSpec [targetMin, targetMax]
+  const meterSpanMin = Math.min(activeSpec.targetMin * 0.4, 0);
+  const meterSpanMax = Math.max(activeSpec.targetMax * 1.6, activeSpec.targetMax + 1);
   const pctOf = (v: number) =>
     Math.max(
       0,
       Math.min(100, ((v - meterSpanMin) / Math.max(0.001, meterSpanMax - meterSpanMin)) * 100)
     );
-  const bandLeftPct = pctOf(spec.targetMin);
-  const bandWidthPct = Math.max(3, pctOf(spec.targetMax) - bandLeftPct);
+  const bandLeftPct = pctOf(activeSpec.targetMin);
+  const bandWidthPct = Math.max(3, pctOf(activeSpec.targetMax) - bandLeftPct);
   const needlePct = pctOf(evalRes.primaryValue);
 
   const sliderKeys: Array<'a' | 'b' | 'c'> = ['a', 'b', 'c'];
+
+  const handlePickPredictionOption = (idx: number) => {
+    if (!prediction) return;
+    setPickedOptionIdx(idx);
+    // Run the real physics demonstration immediately on the live canvas!
+    onChange({ ...prediction.demoAfter });
+    if (idx === prediction.correctIndex) {
+      soundFx.playChipPackage();
+    } else {
+      setHadWrongPrediction(true);
+      soundFx.playSwitchClick();
+    }
+  };
+
+  const handleContinueFromPrediction = () => {
+    if (!prediction) return;
+    const firstTry =
+      !hadWrongPrediction && pickedOptionIdx === prediction.correctIndex;
+    soundFx.playWireSnap();
+    onCompletePrediction?.(firstTry);
+  };
 
   return (
     <div
@@ -1123,8 +1171,8 @@ export default function ParametricLabCanvas({
       data-testid="parametric-lab-view"
     >
       {/* ==================== TOP SI TELEMETRY & TARGET BAND STRIP ==================== */}
-      <div className="shrink-0 px-4 py-2.5 bg-[#0f1821] border-b border-[#223242] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="shrink-0 px-4 py-2 bg-[#0f1821] border-b border-[#223242] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span
             className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${tierInfo.badgeBg} ${tierInfo.badgeText} ${tierInfo.border}`}
           >
@@ -1140,8 +1188,55 @@ export default function ParametricLabCanvas({
             {lang === 'zh' ? modeMeta.titleZh : modeMeta.titleEn}
           </span>
 
+          {/* Mastery Step Progress Rail */}
+          {hasPrediction && (
+            <div
+              data-testid="mastery-step-rail"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0a121a] border border-[#223446] text-[10px] font-semibold"
+            >
+              <span
+                className={
+                  phase === 'predict'
+                    ? 'text-[#fbbf24] font-bold'
+                    : 'text-[#4ade80]'
+                }
+              >
+                {phase === 'predict' ? '●' : '✓'}{' '}
+                {lang === 'zh' ? '1 直觉预测' : '1 Predict'}
+              </span>
+              <span className="text-[#475569]">→</span>
+              <span
+                className={
+                  phase === 'calibrate'
+                    ? 'text-[#38bdf8] font-bold'
+                    : phase === 'field'
+                      ? 'text-[#4ade80]'
+                      : 'text-[#64748b]'
+                }
+              >
+                {phase === 'field' ? '✓' : phase === 'calibrate' ? '●' : '○'}{' '}
+                {lang === 'zh' ? '2 装置标定' : '2 Calibrate'}
+              </span>
+              {hasFieldChallenge && (
+                <>
+                  <span className="text-[#475569]">→</span>
+                  <span
+                    className={
+                      phase === 'field'
+                        ? 'text-[#f97316] font-bold'
+                        : 'text-[#64748b]'
+                    }
+                  >
+                    {phase === 'field' ? '●' : '○'}{' '}
+                    {lang === 'zh' ? '3 突发工况' : '3 Incident'}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
           {districtStreet && (
-            <span className="hidden lg:inline text-xs font-medium text-[#94a3b8] whitespace-nowrap">
+            <span className="hidden xl:inline text-xs font-medium text-[#94a3b8] whitespace-nowrap">
               {districtStreet}
             </span>
           )}
@@ -1157,8 +1252,8 @@ export default function ParametricLabCanvas({
               <span>{lang === 'zh' ? '查看背后公式' : 'Peek Formula'}</span>
             </button>
           ) : (
-            <code className="px-2 py-0.5 text-[11px] font-mono text-[#e0a84b] bg-[#16222e] border border-[#2a3c4e] rounded truncate max-w-[340px]">
-              {spec.formulaText}
+            <code className="px-2 py-0.5 text-[11px] font-mono text-[#e0a84b] bg-[#16222e] border border-[#2a3c4e] rounded truncate max-w-[300px]">
+              {activeSpec.formulaText}
             </code>
           )}
         </div>
@@ -1175,18 +1270,18 @@ export default function ParametricLabCanvas({
             }`}
           >
             <span className="text-[11px] text-[#94a3b8] font-sans">
-              {spec.primaryLabel[lang]}
+              {activeSpec.primaryLabel[lang]}
             </span>
             <span className="font-bold">{evalRes.primaryText}</span>
             <span className="text-[10px] text-[#64748b]">
-              [{spec.targetMin}–{spec.targetMax}]
+              [{activeSpec.targetMin}–{activeSpec.targetMax}]
             </span>
           </div>
 
-          {spec.secondaryLabel && (
+          {activeSpec.secondaryLabel && (
             <div
               className={`hidden md:flex px-2.5 py-1 rounded border font-mono text-xs tabular-nums items-center gap-1.5 ${
-                spec.secondaryMin !== undefined
+                activeSpec.secondaryMin !== undefined
                   ? evalRes.secondaryInBand
                     ? 'bg-[#1a1030] border-[#a855f7] text-[#e9d5ff]'
                     : 'bg-[#2a1215] border-[#f43f5e]/70 text-[#fda4af]'
@@ -1194,14 +1289,15 @@ export default function ParametricLabCanvas({
               }`}
             >
               <span className="text-[11px] text-[#94a3b8] font-sans">
-                {spec.secondaryLabel[lang]}
+                {activeSpec.secondaryLabel[lang]}
               </span>
               <span className="font-semibold">{evalRes.secondaryText}</span>
-              {spec.secondaryMin !== undefined && spec.secondaryMax !== undefined && (
-                <span className="text-[10px] text-[#c084fc]">
-                  [{spec.secondaryMin}–{spec.secondaryMax}]
-                </span>
-              )}
+              {activeSpec.secondaryMin !== undefined &&
+                activeSpec.secondaryMax !== undefined && (
+                  <span className="text-[10px] text-[#c084fc]">
+                    [{activeSpec.secondaryMin}–{activeSpec.secondaryMax}]
+                  </span>
+                )}
             </div>
           )}
         </div>
@@ -1213,131 +1309,281 @@ export default function ParametricLabCanvas({
           ref={canvasRef}
           data-testid="parametric-physics-canvas"
           onPointerDown={(e) => {
+            if (phase === 'predict') return;
             e.currentTarget.setPointerCapture(e.pointerId);
             setIsDraggingCanvas(true);
             applyCanvasDirectInteraction(e.clientX, e.clientY, true);
           }}
           onPointerMove={(e) => {
-            if (!isDraggingCanvas) return;
+            if (!isDraggingCanvas || phase === 'predict') return;
             applyCanvasDirectInteraction(e.clientX, e.clientY, false);
           }}
           onPointerUp={() => setIsDraggingCanvas(false)}
           onPointerCancel={() => setIsDraggingCanvas(false)}
           className={`w-full h-full block touch-none ${
-            evalRes.faultActive
-              ? 'cursor-pointer'
-              : isDraggingCanvas
-                ? 'cursor-grabbing'
-                : 'cursor-grab'
+            phase === 'predict'
+              ? 'cursor-default'
+              : evalRes.faultActive
+                ? 'cursor-pointer'
+                : isDraggingCanvas
+                  ? 'cursor-grabbing'
+                  : 'cursor-grab'
           }`}
         />
 
-        {/* Floating Target Gauge Ribbon */}
-        <div className="pointer-events-none absolute top-3 left-4 right-4 flex items-center justify-between gap-3">
-          <div className="w-64 sm:w-80 bg-[#0b131b]/90 border border-[#243647] rounded-md px-3 py-2 shadow-lg">
-            <div className="flex items-center justify-between text-[10px] font-mono text-[#94a3b8] mb-1">
-              <span>{lang === 'zh' ? '目标欢呼区' : 'Target Zone'}</span>
-              <span
-                className={
-                  evalRes.faultActive
-                    ? 'text-[#f87171] font-bold'
-                    : evalRes.passed
-                      ? 'text-[#4ade80] font-bold'
-                      : 'text-[#fbbf24]'
-                }
-              >
-                {evalRes.faultActive
-                  ? lang === 'zh'
-                    ? '✕ 硬件故障阻断'
-                    : '✕ Fault Active'
-                  : evalRes.passed
+        {/* Floating Target Gauge Ribbon (hidden cleanly during Step 1 prediction so apparatus stands out) */}
+        {phase !== 'predict' && (
+          <div className="pointer-events-none absolute top-3 left-4 right-4 flex flex-wrap items-start justify-between gap-2.5">
+            <div className="w-64 sm:w-80 bg-[#0b131b]/90 border border-[#243647] rounded-md px-3 py-2 shadow-lg">
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#94a3b8] mb-1">
+                <span>
+                  {phase === 'field'
                     ? lang === 'zh'
-                      ? '● 达标可验证'
-                      : '● Ready to Verify'
+                      ? '紧急救援目标区'
+                      : 'Rescue Target Zone'
                     : lang === 'zh'
-                      ? '○ 调节中'
-                      : '○ Tuning'}
-              </span>
+                      ? '目标欢呼区'
+                      : 'Target Zone'}
+                </span>
+                <span
+                  className={
+                    evalRes.faultActive
+                      ? 'text-[#f87171] font-bold'
+                      : evalRes.passed
+                        ? 'text-[#4ade80] font-bold'
+                        : 'text-[#fbbf24]'
+                  }
+                >
+                  {evalRes.faultActive
+                    ? lang === 'zh'
+                      ? '✕ 硬件故障阻断'
+                      : '✕ Fault Active'
+                    : evalRes.passed
+                      ? lang === 'zh'
+                        ? '● 达标可验证'
+                        : '● Ready to Verify'
+                      : lang === 'zh'
+                        ? '○ 调节中'
+                        : '○ Tuning'}
+                </span>
+              </div>
+              <div className="relative h-2.5 rounded bg-[#182431] overflow-hidden">
+                <div
+                  className="absolute top-0 bottom-0 bg-[#22c55e]/45 border-x border-[#4ade80]"
+                  style={{ left: `${bandLeftPct}%`, width: `${bandWidthPct}%` }}
+                />
+                <div
+                  className="absolute top-0 bottom-0 w-1.5 -ml-[3px] rounded-sm bg-[#faf6ee] shadow"
+                  style={{ left: `${needlePct}%` }}
+                />
+              </div>
             </div>
-            <div className="relative h-2.5 rounded bg-[#182431] overflow-hidden">
-              <div
-                className="absolute top-0 bottom-0 bg-[#22c55e]/45 border-x border-[#4ade80]"
-                style={{ left: `${bandLeftPct}%`, width: `${bandWidthPct}%` }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-1.5 -ml-[3px] rounded-sm bg-[#faf6ee] shadow"
-                style={{ left: `${needlePct}%` }}
-              />
+
+            {evalRes.faultActive ? (
+              <button
+                type="button"
+                data-testid="parametric-fault-repair"
+                onClick={handleRepairFault}
+                className="pointer-events-auto px-3.5 py-2 rounded-md bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171] text-xs font-bold text-[#fef2f2] flex items-center gap-2 shadow-lg cursor-pointer animate-pulse"
+              >
+                <Wrench className="w-4 h-4 text-[#fde047] shrink-0" />
+                <span>
+                  {lang === 'zh'
+                    ? `修复故障：${activeSpec.faultLabel?.zh ?? '断路器跳闸'}`
+                    : `Repair Fault: ${activeSpec.faultLabel?.en ?? 'Breaker Tripped'}`}
+                </span>
+              </button>
+            ) : evalRes.safetyTripped ? (
+              <div className="px-3 py-1.5 rounded-md bg-[#7f1d1d]/95 border border-[#ef4444] text-xs font-semibold text-[#fee2e2] flex items-center gap-1.5 shadow-lg">
+                <AlertTriangle className="w-4 h-4 text-[#fca5a5] shrink-0" />
+                <span>{lang === 'zh' ? evalRes.safetyReasonZh : evalRes.safetyReasonEn}</span>
+              </div>
+            ) : evalRes.passed ? (
+              <div className="px-3 py-1.5 rounded-md bg-[#0b2a19]/95 border border-[#22c55e] text-xs font-semibold text-[#86efac] flex items-center gap-1.5 shadow-lg">
+                <CheckCircle2 className="w-4 h-4 text-[#4ade80] shrink-0" />
+                <span>
+                  {phase === 'field'
+                    ? lang === 'zh'
+                      ? '突发工况已稳住！点击右上「提交实战验收」领取掌握卡！'
+                      : 'Incident stabilized! Click Verify Rescue to earn your Mastery Card!'
+                    : hasFieldChallenge
+                      ? lang === 'zh'
+                        ? '额定标定达标！点击右上「进入突发工况」接受现场检验！'
+                        : 'Calibrated! Click Next: Incident above for the real-world test!'
+                      : lang === 'zh'
+                        ? '参数已落入目标区间，点击右上「验证测试」点亮星星！'
+                        : 'In target band! Click Verify above to earn this star!'}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        {/* Step 3 Field Incident Alert Strip */}
+        {phase === 'field' && fieldChallenge && (
+          <div
+            data-testid="field-challenge-banner"
+            className="pointer-events-none absolute top-[72px] left-4 right-4 flex justify-start"
+          >
+            <div className="max-w-xl px-3.5 py-2 rounded-lg bg-[#2a120a]/95 border border-[#f97316]/80 shadow-xl flex items-start gap-2.5">
+              <Flame className="w-4 h-4 text-[#fb923c] shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-[#fed7aa]">
+                  {fieldChallenge.incidentTitle[lang]}
+                </div>
+                <div className="text-[11px] text-[#fdba74]/95 leading-snug mt-0.5">
+                  {fieldChallenge.incidentPrompt[lang]}
+                </div>
+              </div>
             </div>
           </div>
+        )}
 
-          {evalRes.faultActive ? (
-            <button
-              type="button"
-              data-testid="parametric-fault-repair"
-              onClick={handleRepairFault}
-              className="pointer-events-auto px-3.5 py-2 rounded-md bg-[#991b1b] hover:bg-[#b91c1c] border border-[#f87171] text-xs font-bold text-[#fef2f2] flex items-center gap-2 shadow-lg cursor-pointer animate-pulse"
-            >
-              <Wrench className="w-4 h-4 text-[#fde047] shrink-0" />
-              <span>
-                {lang === 'zh'
-                  ? `修复故障：${spec.faultLabel?.zh ?? '断路器跳闸'}`
-                  : `Repair Fault: ${spec.faultLabel?.en ?? 'Breaker Tripped'}`}
-              </span>
-            </button>
-          ) : evalRes.safetyTripped ? (
-            <div className="px-3 py-1.5 rounded-md bg-[#7f1d1d]/95 border border-[#ef4444] text-xs font-semibold text-[#fee2e2] flex items-center gap-1.5 shadow-lg">
-              <AlertTriangle className="w-4 h-4 text-[#fca5a5] shrink-0" />
-              <span>{lang === 'zh' ? evalRes.safetyReasonZh : evalRes.safetyReasonEn}</span>
-            </div>
-          ) : evalRes.passed ? (
-            <div className="px-3 py-1.5 rounded-md bg-[#0b2a19]/95 border border-[#22c55e] text-xs font-semibold text-[#86efac] flex items-center gap-1.5 shadow-lg">
-              <CheckCircle2 className="w-4 h-4 text-[#4ade80] shrink-0" />
-              <span>
-                {lang === 'zh'
-                  ? '参数已落入目标区间，点击右上「验证测试」点亮星星！'
-                  : 'In target band! Click Verify above to earn this star!'}
+        {/* Step 1 Interactive POE Causal Prediction Card */}
+        {phase === 'predict' && prediction && (
+          <div
+            data-testid="poe-prediction-card"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[min(94%,640px)] bg-[#0c1520]/95 backdrop-blur-md border border-[#e0a84b]/65 rounded-xl shadow-2xl p-4 space-y-3 z-10"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#fbbf24]">
+                <HelpCircle className="w-4 h-4 text-[#e0a84b]" />
+                <span>
+                  {lang === 'zh'
+                    ? '第 1 步 · 直觉预测（先猜再看实时物理演示）'
+                    : 'Step 1 · Causal Prediction (Predict → Observe Live Physics)'}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono text-[#94a3b8]">
+                {lang === 'zh' ? '一次答对可获「原理大师」印章' : '1st-try unlocks Master Seal'}
               </span>
             </div>
-          ) : null}
-        </div>
+
+            <p className="text-sm font-semibold text-[#faf6ee] leading-snug">
+              {prediction.prompt[lang]}
+            </p>
+
+            <div className="grid grid-cols-3 gap-2">
+              {prediction.options.map((opt, idx) => {
+                const isPicked = pickedOptionIdx === idx;
+                const isCorrect = idx === prediction.correctIndex;
+                const revealed = pickedOptionIdx !== null;
+                let btnCls =
+                  'bg-[#132130] hover:bg-[#1a2d40] border-[#2c4054] text-[#e2e8f0]';
+                if (revealed && isCorrect) {
+                  btnCls =
+                    'bg-[#0b2a19] border-[#22c55e] text-[#86efac] ring-1 ring-[#4ade80]/50';
+                } else if (revealed && isPicked && !isCorrect) {
+                  btnCls =
+                    'bg-[#3b1518] border-[#ef4444] text-[#fecaca]';
+                }
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    data-testid={`poe-option-${idx}`}
+                    disabled={pickedOptionIdx === prediction.correctIndex}
+                    onClick={() => handlePickPredictionOption(idx)}
+                    className={`px-3 py-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${btnCls}`}
+                  >
+                    {opt[lang]}
+                  </button>
+                );
+              })}
+            </div>
+
+            {pickedOptionIdx !== null && (
+              <div
+                data-testid="poe-explanation"
+                className={`p-3 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  pickedOptionIdx === prediction.correctIndex
+                    ? 'bg-[#0b2417] border-[#22c55e]/60 text-[#dcfce7]'
+                    : 'bg-[#291a0a] border-[#f59e0b]/60 text-[#fef3c7]'
+                }`}
+              >
+                <div className="space-y-1 text-xs leading-relaxed">
+                  <div className="font-bold">
+                    {pickedOptionIdx === prediction.correctIndex
+                      ? lang === 'zh'
+                        ? '直觉命中！看上方实验装置的实时变化：'
+                        : 'Spot on! Watch the live apparatus change above:'
+                      : lang === 'zh'
+                        ? '看上方实验装置的实时演示，原来如此：'
+                        : 'Watch the live apparatus above — here is why:'}
+                  </div>
+                  <div className="opacity-95">{prediction.explanation[lang]}</div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="poe-continue-btn"
+                  onClick={handleContinueFromPrediction}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#09150d] rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    {lang === 'zh'
+                      ? '进入第 2 步：装置标定'
+                      : 'Step 2: Calibrate Lab'}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Direct Canvas Manipulation Cue */}
-        <div className="pointer-events-none absolute bottom-2.5 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0c1620]/85 border border-[#223548] text-[10px] text-[#94a3b8]">
-          <Hand className="w-3 h-3 text-[#38bdf8]" />
-          <span>
-            {evalRes.faultActive
-              ? lang === 'zh'
-                ? '点击画布中央闪烁故障点或右上按钮立即修复'
-                : 'Click the sparking fault node on canvas to repair'
-              : lang === 'zh'
-                ? '支持直接在画布上拖拽装置/曲线实时调节'
-                : 'Drag directly on the apparatus or curve to tune live'}
-          </span>
-        </div>
+        {phase !== 'predict' && (
+          <div className="pointer-events-none absolute bottom-2.5 left-4 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0c1620]/85 border border-[#223548] text-[10px] text-[#94a3b8]">
+            <Hand className="w-3 h-3 text-[#38bdf8]" />
+            <span>
+              {evalRes.faultActive
+                ? lang === 'zh'
+                  ? '点击画布中央闪烁故障点或右上按钮立即修复'
+                  : 'Click the sparking fault node on canvas to repair'
+                : phase === 'field'
+                  ? lang === 'zh'
+                    ? '环境扰动已锁定，调节其余参数或拖拽画布稳住系统'
+                    : 'Disturbance locked — adjust free controls to stabilize'
+                  : lang === 'zh'
+                    ? '支持直接在画布上拖拽装置/曲线实时调节'
+                    : 'Drag directly on the apparatus or curve to tune live'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* ==================== BOTTOM 3-AXIS PRECISION CONTROL DECK ==================== */}
       {/* pl-14 pr-4 guarantees clean clearance from the floating dev badge */}
       <div className="shrink-0 pl-14 pr-4 py-3 bg-[#111a23] border-t border-[#223242]">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 max-w-5xl mx-auto">
-          {spec.controls.map((ctrl, idx) => {
+          {activeSpec.controls.map((ctrl, idx) => {
             const key = sliderKeys[idx];
             const val = state[key];
+            const isLocked = lockedKey === key;
+            const isPredictLocked = phase === 'predict';
             const isMasked =
-              playMode === 'blind_probe' && spec.blindControlKey === key;
+              !isLocked &&
+              !isPredictLocked &&
+              playMode === 'blind_probe' &&
+              activeSpec.blindControlKey === key;
             return (
               <label
                 key={ctrl.key}
                 className={`flex flex-col gap-1.5 px-3 py-2 rounded-lg border ${
-                  isMasked
-                    ? 'bg-[#1c1608] border-[#f59e0b]/60'
-                    : 'bg-[#0c141c] border-[#203040]'
+                  isLocked
+                    ? 'bg-[#26120c] border-[#f97316]/75'
+                    : isMasked
+                      ? 'bg-[#1c1608] border-[#f59e0b]/60'
+                      : isPredictLocked
+                        ? 'bg-[#0b131b] border-[#1e2d3b] opacity-80'
+                        : 'bg-[#0c141c] border-[#203040]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[#cbd5e1] truncate flex items-center gap-1.5">
-                    {isMasked ? (
+                    {isLocked ? (
+                      <Lock className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
+                    ) : isMasked ? (
                       <EyeOff className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
                     ) : idx === 0 ? (
                       <Zap className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
@@ -1348,7 +1594,15 @@ export default function ParametricLabCanvas({
                     )}
                     <span className="truncate">{ctrl.label[lang]}</span>
                   </span>
-                  {isMasked ? (
+                  {isLocked ? (
+                    <span
+                      data-testid={`field-locked-badge-${key}`}
+                      className="font-mono font-bold tabular-nums text-[#fed7aa] bg-[#431407] border border-[#f97316]/60 px-1.5 py-0.5 rounded text-[10px] shrink-0"
+                    >
+                      {Number.isInteger(ctrl.step) ? val.toFixed(0) : val.toFixed(1)}{' '}
+                      {ctrl.unit} · {lang === 'zh' ? '工况锁定' : 'LOCKED'}
+                    </span>
+                  ) : isMasked ? (
                     <span
                       data-testid="blind-probe-masked"
                       className="font-mono font-bold text-[#fde68a] bg-[#451a03] border border-[#f59e0b]/50 px-1.5 py-0.5 rounded text-[10px] shrink-0"
@@ -1370,23 +1624,33 @@ export default function ParametricLabCanvas({
                   max={ctrl.max}
                   step={ctrl.step}
                   value={val}
+                  disabled={isLocked || isPredictLocked}
                   data-testid={`parametric-slider-${key}`}
                   onChange={(e) => {
+                    if (isLocked || isPredictLocked) return;
                     const nextVal = Number(e.target.value);
                     onChange({ ...state, [key]: nextVal });
                   }}
-                  className={`w-full cursor-pointer h-1.5 ${
-                    isMasked ? 'accent-[#f59e0b]' : 'accent-[#e0a84b]'
+                  className={`w-full h-1.5 ${
+                    isLocked || isPredictLocked
+                      ? 'cursor-not-allowed accent-[#f97316] opacity-70'
+                      : isMasked
+                        ? 'cursor-pointer accent-[#f59e0b]'
+                        : 'cursor-pointer accent-[#e0a84b]'
                   }`}
                 />
                 <div className="flex items-center justify-between text-[10px] font-mono text-[#64748b] tabular-nums">
                   <span>{isMasked ? '???' : `${ctrl.min} ${ctrl.unit}`}</span>
                   <span>
-                    {isMasked
+                    {isLocked
                       ? lang === 'zh'
-                        ? '盲测反推'
-                        : 'Blind Probe'
-                      : `${ctrl.max} ${ctrl.unit}`}
+                        ? '突发扰动固定值'
+                        : 'Fixed by Incident'
+                      : isMasked
+                        ? lang === 'zh'
+                          ? '盲测反推'
+                          : 'Blind Probe'
+                        : `${ctrl.max} ${ctrl.unit}`}
                   </span>
                 </div>
               </label>

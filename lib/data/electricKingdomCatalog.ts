@@ -1,5 +1,10 @@
 import { evaluateParametricPhysics } from '../sim/parametricPhysics';
 import {
+  buildFieldChallengeForStage,
+  buildPredictionForStage,
+  getFormulaTakeaway,
+} from './masteryCurriculum';
+import {
   AcademicTier,
   BiText,
   DistrictId,
@@ -1077,12 +1082,31 @@ function buildElectricKingdomData(): {
         secondaryMax = Number(sRawMax.toFixed(2));
       }
 
-      const finalSpec: ParametricLabSpec = {
+      const baseFinalSpec: ParametricLabSpec = {
         ...probeSpec,
         targetMin,
         targetMax,
         secondaryMin,
         secondaryMax,
+      };
+      const seedIdx = globalIdx * 4 + tIdx;
+      const conceptBi: BiText = { zh: nameZh, en: nameEn };
+      const finalSpec: ParametricLabSpec = {
+        ...baseFinalSpec,
+        prediction: buildPredictionForStage({
+          spec: baseFinalSpec,
+          solutionState: solState,
+          conceptName: conceptBi,
+          tier,
+          seedIdx,
+        }),
+        fieldChallenge: buildFieldChallengeForStage({
+          baseSpec: baseFinalSpec,
+          calibrateSolution: solState,
+          tier,
+          seedIdx,
+        }),
+        takeaway: getFormulaTakeaway(formulaKind, conceptBi),
       };
 
       // Guarantee initialState does NOT accidentally pass (shift away cleanly if ever inside band)

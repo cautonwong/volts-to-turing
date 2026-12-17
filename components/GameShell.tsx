@@ -6,9 +6,11 @@ import type { BootIntent } from './AppEntry';
 import {
   ALL_1000_CAMPAIGN_LEVELS,
   CHAPTERS,
+  CHESTERTON_FENCE_LEVELS,
   getLevelById,
 } from '@/lib/data/levels';
 import { ELECTRIC_DISTRICTS } from '@/lib/data/electricKingdomCatalog';
+import { calculateMasteryGrade } from '@/lib/data/masteryCurriculum';
 import { getStoryScene } from '@/lib/data/story';
 import {
   createTransientState,
@@ -27,7 +29,9 @@ import {
   DigitalGateType,
   Lang,
   LevelScoreRecord,
+  MasteryGrade,
   MicroLabState,
+  ParametricLabPhase,
   ParametricLabState,
 } from '@/lib/sim/types';
 import ChunkRecovery from './ChunkRecovery';
@@ -64,6 +68,11 @@ const BlueprintShareModal = dynamic(
   () => import('./EngineeringModals').then((m) => m.BlueprintShareModal),
   { ssr: false }
 );
+const MegaProjectsView = dynamic(
+  () => import('./MegaProjectsView').then((m) => m.MegaProjectsView),
+  { ssr: false }
+);
+import type { MegaProjectId, MegaProjectRecord } from '@/lib/sim/megaProjects';
 import {
   Activity,
   BookOpen,
@@ -73,6 +82,7 @@ import {
   Copy,
   Cpu,
   Eye,
+  Flame,
   Globe,
   HelpCircle,
   Map as MapIcon,
@@ -147,11 +157,14 @@ export default function GameShell({
   initialIntent?: BootIntent;
   initialLang?: Lang;
 } = {}) {
-  const [screen, setScreen] = useState<'title' | 'playing' | 'paused' | 'gameover'>('title');
+  const [screen, setScreen] = useState<
+    'title' | 'playing' | 'paused' | 'gameover' | 'megaprojects'
+  >('title');
   const [lang, setLang] = useState<Lang>(initialLang ?? 'zh');
   const [muted, setMuted] = useState(false);
   const [academyMode, setAcademyMode] = useState(false);
   const [scores, setScores] = useState<Record<string, LevelScoreRecord>>({});
+  const [megaRecords, setMegaRecords] = useState<Record<string, MegaProjectRecord>>({});
 
   // Active level & circuit/micro/code states (start from 0-01 Atoms & Charge Origin!)
   const initialLvl = getLevelById('0-01');
@@ -164,6 +177,13 @@ export default function GameShell({
   const [parametricState, setParametricState] = useState<ParametricLabState>(() => ({
     ...(initialLvl.initialParametric ?? { a: 0, b: 0, c: 0 }),
   }));
+  const [parametricPhase, setParametricPhase] = useState<ParametricLabPhase>('calibrate');
+  const [parametricResetSeq, setParametricResetSeq] = useState(0);
+  const [predictionFirstTry, setPredictionFirstTry] = useState(true);
+  const [usedHintInLevel, setUsedHintInLevel] = useState(false);
+  const [hasAttemptedVerify, setHasAttemptedVerify] = useState(false);
+  const [bypassAntiCopy, setBypassAntiCopy] = useState(false);
+  const [lastMasteryGrade, setLastMasteryGrade] = useState<MasteryGrade>('engineer');
   const [analogComponents, setAnalogComponents] = useState<AnalogComponent[]>(() =>
     (initialLvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
   );
@@ -259,6 +279,9 @@ export default function GameShell({
           if (parsed.customIcs && typeof parsed.customIcs === 'object') {
             setCustomIcs(parsed.customIcs);
           }
+          if (parsed.megaRecords && typeof parsed.megaRecords === 'object') {
+            setMegaRecords(parsed.megaRecords);
+          }
         }
       } catch {
         // Ignore corrupt storage
@@ -268,7 +291,12 @@ export default function GameShell({
 
       const params = new URLSearchParams(window.location.search);
       const effectiveIntent =
-        initialIntent ?? (params.get('autostart') === '1' ? 'campaign' : undefined);
+        initialIntent ??
+        (params.get('mode') === 'megaprojects'
+          ? 'megaprojects'
+          : params.get('autostart') === '1'
+            ? 'campaign'
+            : undefined);
 
       if (effectiveIntent === 'campaign') {
         const nextIncomplete =
@@ -277,7 +305,19 @@ export default function GameShell({
         const target = getLevelById(nextIncomplete.id);
         setLevelId(target.id);
         setMicroState({ ...(target.initialMicro ?? {}) });
-        setParametricState({ ...(target.initialParametric ?? { a: 0, b: 0, c: 0 }) });
+        const startsPredict =
+          target.engine === 'parametric' &&
+          Boolean(target.parametricSpec?.prediction);
+        setParametricPhase(startsPredict ? 'predict' : 'calibrate');
+        setPredictionFirstTry(true);
+        setUsedHintInLevel(false);
+        setHasAttemptedVerify(false);
+        setBypassAntiCopy(false);
+        setParametricState(
+          startsPredict && target.parametricSpec?.prediction
+            ? { ...target.parametricSpec.prediction.demoBefore }
+            : { ...(target.initialParametric ?? { a: 0, b: 0, c: 0 }) }
+        );
         setAnalogComponents((target.initialAnalog?.components ?? []).map((c) => ({ ...c })));
         setAnalogWires((target.initialAnalog?.wires ?? []).map((w) => ({ ...w })));
         setDigitalComponents((target.initialDigital?.components ?? []).map((c) => ({ ...c })));
@@ -305,6 +345,8 @@ export default function GameShell({
         setShowKingdom(true);
       } else if (effectiveIntent === 'atlas') {
         setShowAtlas(true);
+      } else if (effectiveIntent === 'megaprojects') {
+        setScreen('megaprojects');
       }
     }, 0);
     return () => window.clearTimeout(timer);
@@ -316,12 +358,12 @@ export default function GameShell({
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ scores, academyMode, lang, seenStories, customIcs })
+        JSON.stringify({ scores, academyMode, lang, seenStories, customIcs, megaRecords })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [scores, academyMode, lang, seenStories, customIcs]);
+  }, [scores, academyMode, lang, seenStories, customIcs, megaRecords]);
 
   // Sync document.body.dataset.state for game shell state machine
   useEffect(() => {
@@ -349,7 +391,19 @@ export default function GameShell({
     setCapVoltages({});
     setScopeSamples(new Array(48).fill(0));
     setMicroState({ ...(lvl.initialMicro ?? {}) });
-    setParametricState({ ...(lvl.initialParametric ?? { a: 0, b: 0, c: 0 }) });
+    const startsPredict =
+      lvl.engine === 'parametric' && Boolean(lvl.parametricSpec?.prediction);
+    setParametricPhase(startsPredict ? 'predict' : 'calibrate');
+    setParametricResetSeq((s) => s + 1);
+    setPredictionFirstTry(true);
+    setUsedHintInLevel(false);
+    setHasAttemptedVerify(false);
+    setBypassAntiCopy(false);
+    setParametricState(
+      startsPredict && lvl.parametricSpec?.prediction
+        ? { ...lvl.parametricSpec.prediction.demoBefore }
+        : { ...(lvl.initialParametric ?? { a: 0, b: 0, c: 0 }) }
+    );
     setAnalogComponents(
       (lvl.initialAnalog?.components ?? []).map((c) => ({ ...c }))
     );
@@ -384,7 +438,11 @@ export default function GameShell({
       const targetLvl = getLevelById(targetLevelId);
       setLevelId(targetLevelId);
       loadLevelData(targetLevelId);
-      if (triggerStoryIfUnseen && targetLvl.objective.kind !== 'sandbox') {
+      if (
+        triggerStoryIfUnseen &&
+        targetLvl.objective.kind !== 'sandbox' &&
+        !targetLvl.id.startsWith('fp-')
+      ) {
         const ch = CHAPTERS.find((c) => c.id === targetLvl.chapterId);
         if (ch?.storySceneId && !seenStories.includes(ch.storySceneId)) {
           openStoryScene(ch.storySceneId);
@@ -1138,10 +1196,18 @@ export default function GameShell({
 
   /* ---------- VERIFICATION & LEVEL PROGRESSION ---------- */
   const handleVerify = useCallback(() => {
+    if (level.engine === 'parametric' && parametricPhase === 'predict') {
+      soundFx.playSwitchClick();
+      return;
+    }
+
+    setHasAttemptedVerify(true);
+
     const outcome = verifyLevel({
       level,
       microState,
       parametricState,
+      parametricPhase,
       analogComponents,
       analogWires,
       analogTransientV: transientRef.current.capacitorVoltages,
@@ -1153,8 +1219,34 @@ export default function GameShell({
     setLastOutcome(outcome);
 
     if (outcome.passed) {
+      // Seamless transition from Step 2 (Calibrate) into Step 3 (Field Incident) on T2-T4 labs!
+      if (
+        level.engine === 'parametric' &&
+        parametricPhase === 'calibrate' &&
+        level.parametricSpec?.fieldChallenge
+      ) {
+        soundFx.playChipPackage();
+        setParametricPhase('field');
+        setParametricState({
+          ...level.parametricSpec.fieldChallenge.startState,
+        });
+        setLastOutcome(null);
+        setHintTier(0);
+        return;
+      }
+
+      const grade = calculateMasteryGrade({
+        firstTryPrediction: predictionFirstTry,
+        usedHint: usedHintInLevel,
+      });
+      setLastMasteryGrade(grade);
+
       setScores((prev) => {
         const existing = prev[level.id];
+        const bestGrade: MasteryGrade =
+          existing?.masteryGrade === 'master' || grade === 'master'
+            ? 'master'
+            : 'engineer';
         return {
           ...prev,
           [level.id]: {
@@ -1166,6 +1258,8 @@ export default function GameShell({
               ? Math.min(existing.bestMetric, outcome.metric)
               : outcome.metric,
             completedAt: Date.now(),
+            masteryGrade: bestGrade,
+            feynmanPassed: existing?.feynmanPassed,
           },
         };
       });
@@ -1185,17 +1279,45 @@ export default function GameShell({
     } else {
       soundFx.playSwitchClick();
     }
-  }, [level, microState, parametricState, analogComponents, analogWires, digitalComponents, digitalWires, customIcs, assemblyCode, analogSim]);
+  }, [
+    level,
+    microState,
+    parametricState,
+    parametricPhase,
+    predictionFirstTry,
+    usedHintInLevel,
+    analogComponents,
+    analogWires,
+    digitalComponents,
+    digitalWires,
+    customIcs,
+    assemblyCode,
+    analogSim,
+  ]);
 
   const handleLoadReferenceSolution = () => {
+    setUsedHintInLevel(true);
     pushUndo();
     transientRef.current = createTransientState();
     setCapVoltages({});
     if (level.solutionMicro) {
       setMicroState({ ...level.solutionMicro });
     }
-    if (level.solutionParametric) {
-      setParametricState({ ...level.solutionParametric });
+    if (level.engine === 'parametric') {
+      if (
+        parametricPhase === 'field' &&
+        level.parametricSpec?.fieldChallenge
+      ) {
+        setParametricState({
+          ...level.parametricSpec.fieldChallenge.solutionState,
+        });
+      } else if (level.solutionParametric) {
+        if (parametricPhase === 'predict') {
+          setParametricPhase('calibrate');
+          setPredictionFirstTry(false);
+        }
+        setParametricState({ ...level.solutionParametric });
+      }
     }
     if (level.solutionAnalog) {
       setAnalogComponents(level.solutionAnalog.components.map((c) => ({ ...c })));
@@ -1218,10 +1340,15 @@ export default function GameShell({
   const campaignLevels = ALL_1000_CAMPAIGN_LEVELS;
   const completedCount = campaignLevels.filter((l) => scores[l.id]?.completed).length;
   const currentCampaignIdx = campaignLevels.findIndex((l) => l.id === level.id);
+  const currentChestertonIdx = CHESTERTON_FENCE_LEVELS.findIndex((l) => l.id === level.id);
   const nextCampaignLevel =
-    currentCampaignIdx >= 0 && currentCampaignIdx < campaignLevels.length - 1
-      ? campaignLevels[currentCampaignIdx + 1]
-      : null;
+    currentChestertonIdx >= 0
+      ? currentChestertonIdx < CHESTERTON_FENCE_LEVELS.length - 1
+        ? CHESTERTON_FENCE_LEVELS[currentChestertonIdx + 1]
+        : null
+      : currentCampaignIdx >= 0 && currentCampaignIdx < campaignLevels.length - 1
+        ? campaignLevels[currentCampaignIdx + 1]
+        : null;
 
   const selectedAnalog =
     level.engine === 'analog'
@@ -1258,6 +1385,11 @@ export default function GameShell({
           }}
           onOpenAtlas={() => setShowAtlas(true)}
           onOpenKingdom={() => setShowKingdom(true)}
+          onOpenMegaProjects={() => setScreen('megaprojects')}
+          megaStarsCount={Object.values(megaRecords).reduce(
+            (sum, rec) => sum + (rec?.bestStars ?? 0),
+            0
+          )}
           completedCount={completedCount}
           totalCampaignCount={campaignLevels.length}
         />
@@ -1286,6 +1418,23 @@ export default function GameShell({
             onClose={() => setShowAtlas(false)}
           />
         )}
+      </>
+    );
+  }
+
+  /* ---------- RENDER IMMERSIVE ENGINEERING MEGA-PROJECTS ---------- */
+  if (screen === 'megaprojects') {
+    return (
+      <>
+        <ChunkRecovery />
+        <MegaProjectsView
+          lang={lang}
+          records={megaRecords}
+          onSaveRecord={(projectId: MegaProjectId, rec: MegaProjectRecord) =>
+            setMegaRecords((prev) => ({ ...prev, [projectId]: rec }))
+          }
+          onExit={() => setScreen('title')}
+        />
       </>
     );
   }
@@ -1330,6 +1479,19 @@ export default function GameShell({
             <Zap className="w-3.5 h-3.5 fill-current" />
             <span className="hidden sm:inline">
               {lang === 'zh' ? '电力之城 (1000关)' : 'City (1000)'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setScreen('megaprojects')}
+            data-testid="open-megaprojects-button"
+            aria-label={lang === 'zh' ? '沉浸工程战役' : 'Mega-Projects'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-[#132c22] hover:bg-[#193b2d] text-[#86efac] border border-[#22c55e]/55 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Flame className="w-3.5 h-3.5 text-[#4ade80]" />
+            <span className="hidden lg:inline">
+              {lang === 'zh' ? '工程大关' : 'Mega-Projects'}
             </span>
           </button>
 
@@ -1418,11 +1580,36 @@ export default function GameShell({
             <button
               type="button"
               onClick={handleVerify}
+              disabled={level.engine === 'parametric' && parametricPhase === 'predict'}
               data-testid="verify-button"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-bold bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] rounded-md shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-bold rounded-md shadow-sm transition-colors whitespace-nowrap ${
+                level.engine === 'parametric' && parametricPhase === 'predict'
+                  ? 'bg-[#1f2d3a] text-[#64748b] border border-[#2c3f50] cursor-not-allowed'
+                  : level.engine === 'parametric' && parametricPhase === 'field'
+                    ? 'bg-[#f97316] hover:bg-[#fb923c] text-[#140a04] cursor-pointer'
+                    : 'bg-[#22c55e] hover:bg-[#4ade80] text-[#0b130e] cursor-pointer'
+              }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{lang === 'zh' ? '验证测试' : 'Verify'}</span>
+              <span>
+                {level.engine === 'parametric' && parametricPhase === 'predict'
+                  ? lang === 'zh'
+                    ? '请先完成预测'
+                    : 'Predict First'
+                  : level.engine === 'parametric' &&
+                      parametricPhase === 'calibrate' &&
+                      level.parametricSpec?.fieldChallenge
+                    ? lang === 'zh'
+                      ? '进入突发工况'
+                      : 'Next: Incident'
+                    : level.engine === 'parametric' && parametricPhase === 'field'
+                      ? lang === 'zh'
+                        ? '提交实战验收'
+                        : 'Verify Rescue'
+                      : lang === 'zh'
+                        ? '验证测试'
+                        : 'Verify'}
+              </span>
             </button>
           )}
 
@@ -1561,15 +1748,24 @@ export default function GameShell({
         <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
           {level.engine === 'parametric' && level.parametricSpec ? (
             <ParametricLabCanvas
-              key={level.id}
+              key={`${level.id}-${parametricResetSeq}`}
               spec={level.parametricSpec}
               state={parametricState}
+              phase={parametricPhase}
               tier={level.tier}
               districtStreet={districtMeta?.street[lang]}
               accentHex={districtMeta?.accentHex}
               lang={lang}
               onChange={(next) => {
                 setParametricState(next);
+                setLastOutcome(null);
+              }}
+              onCompletePrediction={(firstTry) => {
+                setPredictionFirstTry(firstTry);
+                setParametricPhase('calibrate');
+                setParametricState({
+                  ...(level.initialParametric ?? { a: 0, b: 0, c: 0 }),
+                });
                 setLastOutcome(null);
               }}
             />
@@ -1836,8 +2032,20 @@ export default function GameShell({
               <p className="text-xs text-[#94a3b8] leading-relaxed">
                 {level.storyBrief[lang]}
               </p>
-              <div className="p-3 rounded-lg bg-[#16202a] border border-[#273847] text-xs text-[#faf6ee] leading-relaxed font-medium">
-                {level.taskPrompt[lang]}
+              <div
+                className={`p-3 rounded-lg border text-xs leading-relaxed font-medium ${
+                  level.engine === 'parametric' &&
+                  parametricPhase === 'field' &&
+                  level.parametricSpec?.fieldChallenge
+                    ? 'bg-[#2a120a] border-[#f97316]/75 text-[#fed7aa]'
+                    : 'bg-[#16202a] border-[#273847] text-[#faf6ee]'
+                }`}
+              >
+                {level.engine === 'parametric' &&
+                parametricPhase === 'field' &&
+                level.parametricSpec?.fieldChallenge
+                  ? level.parametricSpec.fieldChallenge.incidentPrompt[lang]
+                  : level.taskPrompt[lang]}
               </div>
 
               {/* Latest Verification Diagnostic */}
@@ -2376,7 +2584,12 @@ export default function GameShell({
                     <button
                       key={tier}
                       type="button"
-                      onClick={() => setHintTier(hintTier === tier ? 0 : tier)}
+                      onClick={() => {
+                        if (hintTier !== tier) {
+                          setUsedHintInLevel(true);
+                        }
+                        setHintTier(hintTier === tier ? 0 : tier);
+                      }}
                       className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer ${
                         hintTier === tier
                           ? 'bg-[#e0a84b] text-[#11161b] font-bold'
@@ -2398,7 +2611,34 @@ export default function GameShell({
                     {level.hints[hintTier - 1].body[lang]}
                   </p>
                   {hintTier === 3 &&
-                    level.objective.kind !== 'sandbox' && (
+                    level.objective.kind !== 'sandbox' &&
+                    (!hasAttemptedVerify && !bypassAntiCopy ? (
+                      <div
+                        data-testid="anti-copy-lock"
+                        className="p-2.5 rounded-lg bg-[#1d1508] border border-[#eab308]/45 space-y-2"
+                      >
+                        <div className="text-[11px] font-bold text-[#fbbf24]">
+                          {lang === 'zh'
+                            ? '第一性原则 · 防抄作业保护'
+                            : 'First Principles · Anti-Copy Lock'}
+                        </div>
+                        <p className="text-[11px] text-[#fde68a]/90 leading-relaxed">
+                          {lang === 'zh'
+                            ? '先凭自己核实的事实动手搭一版，点击至少 1 次「验证测试」观察真实物理反馈后，再解锁标准方案对照——避免中途偷看图纸被吸回旧模板。'
+                            : 'Build and click Verify at least once from your own verified facts first, then compare with the reference blueprint—so you do not get pulled back into blind copying.'}
+                        </p>
+                        <button
+                          type="button"
+                          data-testid="anti-copy-bypass"
+                          onClick={() => setBypassAntiCopy(true)}
+                          className="text-[11px] text-[#94a3b8] hover:text-[#fde68a] underline cursor-pointer"
+                        >
+                          {lang === 'zh'
+                            ? '我彻底卡住了 · 跳过试错直接对照'
+                            : 'I am stuck · Unlock reference anyway'}
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         data-testid="load-demo-solution"
@@ -2406,10 +2646,10 @@ export default function GameShell({
                         className="w-full py-2 text-xs font-semibold bg-[#e0a84b] hover:bg-[#ebb75d] text-[#11161b] rounded cursor-pointer"
                       >
                         {lang === 'zh'
-                          ? '一键加载教学示范方案'
-                          : 'Load Reference Demo'}
+                          ? '对照并加载参考方案'
+                          : 'Compare & Load Reference'}
                       </button>
-                    )}
+                    ))}
                 </div>
               )}
             </section>
@@ -2561,12 +2801,33 @@ export default function GameShell({
 
       {screen === 'gameover' && lastOutcome?.passed && (
         <VictoryModal
+          key={`${level.id}-${lastOutcome.cost}-${lastOutcome.metric}`}
           lang={lang}
           level={level}
           cost={lastOutcome.cost}
           metric={lastOutcome.metric}
           summary={lang === 'zh' ? lastOutcome.summaryZh : lastOutcome.summaryEn}
+          masteryGrade={lastMasteryGrade}
           hasNextLevel={Boolean(nextCampaignLevel)}
+          onFeynmanVerified={(firstTryPassed) => {
+            setScores((prev) => {
+              const existing = prev[level.id];
+              if (!existing) return prev;
+              const upgradedGrade: MasteryGrade =
+                existing.masteryGrade === 'master' ||
+                (firstTryPassed && predictionFirstTry && !usedHintInLevel)
+                  ? 'master'
+                  : 'engineer';
+              return {
+                ...prev,
+                [level.id]: {
+                  ...existing,
+                  feynmanPassed: true,
+                  masteryGrade: upgradedGrade,
+                },
+              };
+            });
+          }}
           onNextLevel={() => {
             if (nextCampaignLevel) {
               switchLevel(nextCampaignLevel.id);

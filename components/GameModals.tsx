@@ -3,10 +3,21 @@
 import React, { useMemo, useState } from 'react';
 import { CHAPTERS, LEVELS } from '@/lib/data/levels';
 import { TIER_META } from '@/lib/data/electricKingdomCatalog';
+import { getLevelMasteryTakeaway } from '@/lib/data/masteryCurriculum';
+import {
+  computeInertiaTaxAudit,
+  getFeynmanQuizForLevel,
+} from '@/lib/data/firstPrinciples';
 import { CODEX_ENTRIES } from '@/lib/data/codex';
 import { STORY_SPEAKERS } from '@/lib/data/story';
 import { solveAnalogCircuit } from '@/lib/sim/mnaSolver';
-import { GameLevel, Lang, LevelScoreRecord, StoryScene } from '@/lib/sim/types';
+import {
+  GameLevel,
+  Lang,
+  LevelScoreRecord,
+  MasteryGrade,
+  StoryScene,
+} from '@/lib/sim/types';
 import {
   X,
   CheckCircle2,
@@ -30,6 +41,10 @@ import {
   Download,
   Upload,
   Network,
+  Award,
+  Lightbulb,
+  Scale,
+  HelpCircle,
 } from 'lucide-react';
 
 /* ===================== 1. TECH TREE / CHAPTER MAP MODAL ===================== */
@@ -777,7 +792,9 @@ interface VictoryModalProps {
   cost: number;
   metric: number;
   summary: string;
+  masteryGrade?: MasteryGrade;
   hasNextLevel: boolean;
+  onFeynmanVerified?: (firstTryPassed: boolean) => void;
   onNextLevel: () => void;
   onReplay: () => void;
   onOpenTechTree: () => void;
@@ -849,11 +866,16 @@ export function VictoryModal({
   cost,
   metric,
   summary,
+  masteryGrade = 'engineer',
   hasNextLevel,
+  onFeynmanVerified,
   onNextLevel,
   onReplay,
   onOpenTechTree,
 }: VictoryModalProps) {
+  const [feynmanPick, setFeynmanPick] = useState<number | null>(null);
+  const [feynmanHadWrong, setFeynmanHadWrong] = useState(false);
+  const [feynmanReported, setFeynmanReported] = useState(false);
   const costLabel =
     level.engine === 'parametric'
       ? lang === 'zh'
@@ -906,18 +928,38 @@ export function VictoryModal({
           : 'idx';
 
   const tierInfo = level.tier ? TIER_META[level.tier] : null;
+  const takeaway = useMemo(() => getLevelMasteryTakeaway(level), [level]);
+  const feynmanQuiz = useMemo(() => getFeynmanQuizForLevel(level), [level]);
+  const inertiaAudit = useMemo(
+    () => computeInertiaTaxAudit(level, cost),
+    [level, cost]
+  );
+  const feynmanSolved = feynmanPick === feynmanQuiz.correctIndex;
+  const isMaster = masteryGrade === 'master' && (!feynmanReported || !feynmanHadWrong);
+
+  const handlePickFeynman = (idx: number) => {
+    setFeynmanPick(idx);
+    if (idx === feynmanQuiz.correctIndex) {
+      if (!feynmanReported) {
+        setFeynmanReported(true);
+        onFeynmanVerified?.(!feynmanHadWrong);
+      }
+    } else {
+      setFeynmanHadWrong(true);
+    }
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       data-testid="victory-modal"
     >
-      <div className="w-full max-w-lg bg-[#121a21] border border-[#22c55e]/50 rounded-xl shadow-2xl p-6 space-y-5">
+      <div className="w-full max-w-2xl bg-[#121a21] border border-[#22c55e]/50 rounded-xl shadow-2xl p-5 sm:p-6 space-y-3.5 my-auto max-h-[94vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-[#22c55e]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#22c55e]">
               <span>
                 {level.code} · {lang === 'zh' ? '实验验证通过' : 'STAGE VERIFIED'}
               </span>
@@ -930,13 +972,163 @@ export function VictoryModal({
                     : `${tierInfo.schoolEn} T${tierInfo.id} ★`}
                 </span>
               )}
+              <span
+                data-testid="mastery-grade-badge"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-sans font-bold rounded border ${
+                  isMaster
+                    ? 'bg-[#3b2908] text-[#fde047] border-[#eab308]/80'
+                    : 'bg-[#0f293a] text-[#7dd3fc] border-[#38bdf8]/60'
+                }`}
+              >
+                <Award className="w-3 h-3" />
+                <span>
+                  {isMaster
+                    ? lang === 'zh'
+                      ? '原理大师'
+                      : 'Master'
+                    : lang === 'zh'
+                      ? '实战工程师'
+                      : 'Field Engineer'}
+                </span>
+              </span>
             </div>
-            <h2 className="text-xl font-bold text-[#faf6ee] mt-0.5">
+            <h2 className="text-xl font-bold text-[#faf6ee] mt-1">
               {level.title[lang]}
             </h2>
             <p className="text-xs text-[#cbd5e1] mt-1">{summary}</p>
           </div>
           <CheckCircle2 className="w-8 h-8 text-[#22c55e] shrink-0" />
+        </div>
+
+        {/* Real-World Knowledge Mastery Takeaway Card */}
+        <div
+          data-testid="mastery-takeaway-card"
+          className="rounded-lg bg-[#0d1721] border border-[#e0a84b]/45 p-3 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#fbbf24]">
+              <Lightbulb className="w-4 h-4 text-[#e0a84b]" />
+              <span>
+                {lang === 'zh'
+                  ? '本关知识掌握卡 · 知其然更知其所以然'
+                  : 'Stage Mastery Takeaway · Core Law & Real-World Use'}
+              </span>
+            </span>
+          </div>
+          <div className="space-y-1 text-xs leading-relaxed">
+            <div className="text-[#faf6ee]">
+              <span className="font-bold text-[#38bdf8] mr-1.5">
+                {lang === 'zh' ? '核心规律：' : 'Core Law:'}
+              </span>
+              <span>{takeaway.coreRule[lang]}</span>
+            </div>
+            <div className="text-[#cbd5e1]">
+              <span className="font-bold text-[#4ade80] mr-1.5">
+                {lang === 'zh' ? '现实用在哪：' : 'Real-World App:'}
+              </span>
+              <span>{takeaway.realWorldApp[lang]}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive 10-Second Feynman Plain-Language Verification */}
+        <div
+          data-testid="feynman-quiz-card"
+          className="rounded-lg bg-[#0b141e] border border-[#38bdf8]/45 p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#7dd3fc]">
+              <HelpCircle className="w-4 h-4 text-[#38bdf8]" />
+              <span>
+                {lang === 'zh'
+                  ? '费曼白话验真 · 识破黑话与误区'
+                  : 'Feynman Plain-Language Check · Spot Jargon & Myths'}
+              </span>
+            </span>
+            {feynmanSolved && (
+              <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-[#0b2a19] text-[#4ade80] border border-[#22c55e]/60">
+                {lang === 'zh' ? '✓ 已真懂' : '✓ Verified'}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[#e2e8f0] leading-snug">
+            {feynmanQuiz.prompt[lang]}
+          </p>
+          <div className="space-y-1.5">
+            {feynmanQuiz.options.map((opt, idx) => {
+              const isPicked = feynmanPick === idx;
+              const isTruth = opt.kind === 'truth';
+              let cls =
+                'bg-[#121e2b] hover:bg-[#19293a] border-[#26384a] text-[#cbd5e1]';
+              if (feynmanPick !== null && isTruth && (isPicked || feynmanSolved)) {
+                cls =
+                  'bg-[#0b2a19] border-[#22c55e] text-[#dcfce7] ring-1 ring-[#4ade80]/40';
+              } else if (isPicked && opt.kind === 'jargon') {
+                cls = 'bg-[#2a1d08] border-[#f59e0b] text-[#fef3c7]';
+              } else if (isPicked && opt.kind === 'myth') {
+                cls = 'bg-[#361418] border-[#ef4444] text-[#fecaca]';
+              }
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  data-testid={`feynman-option-${idx}`}
+                  data-kind={opt.kind}
+                  disabled={feynmanSolved}
+                  onClick={() => handlePickFeynman(idx)}
+                  className={`w-full text-left px-3 py-2 rounded-lg border text-xs leading-snug transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                >
+                  <span className="font-mono font-bold mr-1.5 opacity-75">
+                    {String.fromCharCode(65 + idx)}.
+                  </span>
+                  <span>{opt.text[lang]}</span>
+                </button>
+              );
+            })}
+          </div>
+          {feynmanPick !== null && (
+            <div
+              data-testid="feynman-feedback"
+              className={`px-3 py-2 rounded-md border text-xs leading-relaxed ${
+                feynmanQuiz.options[feynmanPick].kind === 'truth'
+                  ? 'bg-[#0b2417] border-[#22c55e]/60 text-[#86efac]'
+                  : feynmanQuiz.options[feynmanPick].kind === 'jargon'
+                    ? 'bg-[#291a08] border-[#f59e0b]/60 text-[#fde68a]'
+                    : 'bg-[#2d1316] border-[#ef4444]/60 text-[#fecaca]'
+              }`}
+            >
+              {feynmanQuiz.options[feynmanPick].feedback[lang]}
+            </div>
+          )}
+        </div>
+
+        {/* First Principles Inertia Tax / Idiot Index Audit Bar */}
+        <div
+          data-testid="inertia-tax-audit"
+          className={`rounded-lg border px-3.5 py-2.5 flex items-start gap-2.5 text-xs ${
+            inertiaAudit.verdict === 'minimal'
+              ? 'bg-[#0b2417] border-[#22c55e]/50 text-[#bbf7d0]'
+              : inertiaAudit.verdict === 'lean'
+                ? 'bg-[#192116] border-[#eab308]/45 text-[#fef08a]'
+                : 'bg-[#2a150e] border-[#f97316]/55 text-[#fed7aa]'
+          }`}
+        >
+          <Scale className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <span>
+                {lang === 'zh'
+                  ? '第一性极简审计（惯性税）'
+                  : 'First Principles Inertia Tax Audit'}
+              </span>
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-black/30">
+                {inertiaAudit.userCost} / {inertiaAudit.minCost} ({inertiaAudit.idiotIndex}×)
+              </span>
+            </div>
+            <div className="opacity-95 leading-snug">
+              {lang === 'zh' ? inertiaAudit.summaryZh : inertiaAudit.summaryEn}
+            </div>
+          </div>
         </div>
 
         {/* Steam-style dual-dimension score distribution histogram */}
