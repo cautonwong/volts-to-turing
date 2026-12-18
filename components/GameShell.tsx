@@ -893,7 +893,21 @@ export default function GameShell({
   // Keyboard shortcuts (Esc/P Pause, M Mute, CAD Ctrl+Z/Y/C/V/D, Delete, R Rotate)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (screen === 'title') return;
+      if (screen === 'title') {
+        if (e.key === 'Escape') {
+          if (showFirstPrinciples) {
+            e.preventDefault();
+            setShowFirstPrinciples(false);
+          } else if (showKingdom) {
+            e.preventDefault();
+            setShowKingdom(false);
+          } else if (showAtlas) {
+            e.preventDefault();
+            setShowAtlas(false);
+          }
+        }
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') {
         if (e.key === 'Escape') {
@@ -946,7 +960,8 @@ export default function GameShell({
 
       if (e.key === 'Escape' || (!mod && k === 'p')) {
         e.preventDefault();
-        if (showIcPackager) setShowIcPackager(false);
+        if (showFirstPrinciples) setShowFirstPrinciples(false);
+        else if (showIcPackager) setShowIcPackager(false);
         else if (showBlueprintModal) setShowBlueprintModal(false);
         else if (showKingdom) setShowKingdom(false);
         else if (showAtlas) setShowAtlas(false);
@@ -977,6 +992,7 @@ export default function GameShell({
   }, [
     screen,
     level.engine,
+    showFirstPrinciples,
     showIcPackager,
     showBlueprintModal,
     showKingdom,

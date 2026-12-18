@@ -695,6 +695,17 @@ test('explainArc8Instruction and computeMegaLiveXRay provide accurate live physi
   assert.equal(hospXRay.status, 'danger');
   assert.ok(hospXRay.explanation.zh.includes('倒灌'));
 
+  const hospBlackout = runHospitalMegaTrial(
+    hosp.initialAnalog!.components,
+    hosp.initialAnalog!.wires
+  );
+  const hospBlackoutXRay = computeMegaLiveXRay({
+    projectId: 'mega-hospital',
+    snapshot: hospBlackout.timeline[hospBlackout.timeline.length - 1],
+  });
+  assert.equal(hospBlackoutXRay.status, 'danger');
+  assert.ok(hospBlackoutXRay.explanation.zh.includes('断电'));
+
   const roverXRay = computeMegaLiveXRay({
     projectId: 'mega-rover',
     snapshot: null,

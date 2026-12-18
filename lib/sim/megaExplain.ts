@@ -249,6 +249,7 @@ export function computeMegaLiveXRay(params: LiveXRayParams): MegaLiveXRayInsight
       (gridV > bakV && bakI > 0.12) || (bakV > gridV && gridI > 0.12);
     const shortC = Boolean(snapshot?.shortCircuit || sim?.shortCircuit);
     const burned = Boolean(snapshot?.burnedOut || ekgI > 1.25);
+    const blackout = Boolean(snapshot?.failed && ekgI < 0.2);
 
     return {
       badge: { zh: '实时双源母线透视 · Diode-OR 电位裁决', en: 'LIVE DIODE-OR BUS TELEMETRY' },
@@ -256,7 +257,12 @@ export function computeMegaLiveXRay(params: LiveXRayParams): MegaLiveXRayInsight
         zh: `市电 ${gridV.toFixed(0)}V (${gridI.toFixed(2)}A) | 备电 ${bakV.toFixed(0)}V (${bakI.toFixed(2)}A) → 监护仪 ${ekgI.toFixed(2)}A (红线 1.25A)`,
         en: `Grid ${gridV.toFixed(0)}V (${gridI.toFixed(2)}A) | Backup ${bakV.toFixed(0)}V (${bakI.toFixed(2)}A) → ICU ${ekgI.toFixed(2)}A (Max 1.25A)`,
       },
-      status: shortC || lowerSourceBackfeed || burned ? 'danger' : ekgI < 0.2 ? 'warn' : 'safe',
+      status:
+        shortC || lowerSourceBackfeed || burned || blackout
+          ? 'danger'
+          : ekgI < 0.2
+            ? 'warn'
+            : 'safe',
       explanation: shortC || lowerSourceBackfeed
         ? {
             zh: '发生跨电源反向倒灌！高压源正在灌爆低压电池——必须给两路各串防倒灌二极管组成 Diode-OR！',
@@ -267,10 +273,15 @@ export function computeMegaLiveXRay(params: LiveXRayParams): MegaLiveXRayInsight
               zh: '18V 浪涌冲破 1.25A 熔断线！请在两颗二极管汇流后的公共干路串联 4Ω 限流电阻！',
               en: '18V surge exceeded 1.25A! Add a 4Ω series surge resistor on the shared bus after the two diodes!',
             }
-          : {
-              zh: '两路二极管自动裁决：哪路电势更高就由哪路 0ms 供电，低压路反偏截止零倒灌！',
-              en: 'Diode-OR auto-arbitration active: higher-voltage source supplies the bus in 0ms while lower source blocks reverse flow!',
-            },
+          : blackout
+            ? {
+                zh: 'ICU 监护仪断电变直线（0.00A）！市电 0V 停电时，必须通过 Diode-OR 双二极管把 9V 备电 0ms 接入母线！',
+                en: 'ICU flatline blackout (0.00A)! Wire 9V backup through Diode-OR so it takes over in 0ms when grid hits 0V!',
+              }
+            : {
+                zh: '两路二极管自动裁决：哪路电势更高就由哪路 0ms 供电，低压路反偏截止零倒灌！',
+                en: 'Diode-OR auto-arbitration active: higher-voltage source supplies the bus in 0ms while lower source blocks reverse flow!',
+              },
     };
   }
 

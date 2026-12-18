@@ -91,11 +91,11 @@ export function MegaWorldScene({
     const mainB = Math.max(0, Math.min(1.4, snapshot?.mainBrightness ?? liveIdleMainBrightness));
     const auxB = Math.max(0, Math.min(1.4, snapshot?.auxBrightness ?? liveIdleAuxBrightness));
     const supplyV = snapshot?.supplyVoltage ?? 12;
-    const tempC = snapshot?.tempC ?? 28;
+    const powerW = snapshot?.totalPowerW ?? liveIdlePowerW;
+    const tempC = snapshot?.tempC ?? Math.round(24 + powerW * 1.45);
     const burnedOut = Boolean(snapshot?.burnedOut);
     const shortCircuit = Boolean(snapshot?.shortCircuit);
     const diodeBlocking = Boolean(snapshot?.diodeBlocking);
-    const powerW = snapshot?.totalPowerW ?? liveIdlePowerW;
 
     const beamSweep = Math.sin((phase * Math.PI) / 45) * 8;
     const rainOffset = (phase * 7) % 40;
