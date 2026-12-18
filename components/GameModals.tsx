@@ -1192,9 +1192,11 @@ export function VictoryModal({
 /* ===================== 5. CODEX ENCYCLOPEDIA MODAL ===================== */
 export function CodexModal({
   lang,
+  onOpenFirstPrinciples,
   onClose,
 }: {
   lang: Lang;
+  onOpenFirstPrinciples?: () => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
@@ -1253,14 +1255,32 @@ export function CodexModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={lang === 'zh' ? '关闭百科' : 'Close Codex'}
-            className="p-2 text-[#94a3b8] hover:text-white bg-[#1b2630] rounded-lg cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenFirstPrinciples && (
+              <button
+                type="button"
+                data-testid="codex-open-fp-handbook"
+                onClick={() => {
+                  onClose();
+                  onOpenFirstPrinciples();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border bg-[#132230] border-[#38bdf8]/50 text-[#7dd3fc] hover:border-[#38bdf8] hover:text-white cursor-pointer whitespace-nowrap"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'zh' ? '第一性原理 9 卡手册' : 'First Principles Manual'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={lang === 'zh' ? '关闭百科' : 'Close Codex'}
+              className="p-2 text-[#94a3b8] hover:text-white bg-[#1b2630] rounded-lg cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Codex Search & Category Filter Bar */}

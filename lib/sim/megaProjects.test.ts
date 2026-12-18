@@ -20,6 +20,17 @@ import {
   runRoverMegaTrial,
 } from './megaProjects';
 import { assembleArc8, createArc8State, stepArc8 } from './arc8Cpu';
+import {
+  FP_FIVE_QUESTIONS,
+  FP_HANDBOOK_CARDS,
+  FP_WORKSHEET_PRESETS,
+  evaluateOnePageWorksheet,
+} from '../data/firstPrinciplesHandbook';
+import {
+  buildMegaFailureAutopsy,
+  computeMegaLiveXRay,
+  explainArc8Instruction,
+} from './megaExplain';
 import type { AnalogComponent, CircuitWire, DigitalComponent } from './types';
 
 test('Lighthouse starter board passes Wave 1-2 but fails Wave 3 lightning surge burnout', () => {
@@ -606,5 +617,135 @@ test('Mars Rover single-step ARC-8 debugger advances PC/ticks cleanly on Wave 4 
   }
   assert.equal(st.maze?.reachedExit, true, 'Single-stepping Gold kernel must solve Wave 4');
 });
+
+test('First Principles 9-Card Handbook maps cleanly to all 6 Mega-Projects and evaluates One-Page Worksheet', () => {
+  assert.equal(FP_HANDBOOK_CARDS.length, 9);
+  assert.equal(FP_FIVE_QUESTIONS.length, 5);
+  assert.ok(FP_WORKSHEET_PRESETS.length >= 3);
+
+  const validMegaIds = new Set(MEGA_PROJECTS.map((p) => p.id));
+  for (const card of FP_HANDBOOK_CARDS) {
+    assert.ok(
+      card.imagePath.startsWith('/assets/aistudio/image_'),
+      `Card ${card.index} must reference bundled local asset`
+    );
+    assert.ok(
+      validMegaIds.has(card.engineeringLink.megaId),
+      `Card ${card.index} must link to a valid Mega-Project`
+    );
+  }
+
+  const preset = FP_WORKSHEET_PRESETS[0];
+  // 1. Fresh worksheet: assumptions still intact
+  const initialAudit = evaluateOnePageWorksheet(preset.beliefs, {});
+  assert.equal(initialAudit.isCleanFoundation, false);
+  assert.equal(initialAudit.struckUnverifiedCount, 0);
+
+  // 2. Mistakenly striking a verified fact triggers Chesterton's Fence alert
+  const wrongStrike = preset.beliefs.map((b) =>
+    b.isVerifiedFact ? { ...b, struckOut: true } : { ...b, struckOut: true }
+  );
+  const fenceAudit = evaluateOnePageWorksheet(wrongStrike, {});
+  assert.ok(fenceAudit.mistakenlyStruckFacts > 0);
+  assert.equal(fenceAudit.isCleanFoundation, false);
+
+  // 3. Striking only unverified assumptions + answering all 5 questions yields 100% readiness
+  const cleanBeliefs = preset.beliefs.map((b) => ({
+    ...b,
+    struckOut: !b.isVerifiedFact,
+  }));
+  const allQs = Object.fromEntries(FP_FIVE_QUESTIONS.map((q) => [q.id, true]));
+  const perfectAudit = evaluateOnePageWorksheet(cleanBeliefs, allQs);
+  assert.equal(perfectAudit.isCleanFoundation, true);
+  assert.equal(perfectAudit.readinessScore, 100);
+  assert.equal(perfectAudit.answeredQuestions, 5);
+});
+
+test('explainArc8Instruction and computeMegaLiveXRay provide accurate live physics & CPU semantics', () => {
+  const { instructions } = assembleArc8(ROVER_GOLD_CODE);
+  const movIn = instructions.find((i) => i.raw.toUpperCase() === 'MOV IN, R1');
+  assert.ok(movIn);
+  const decoded = explainArc8Instruction(movIn);
+  assert.ok(decoded.zh.includes('激光雷达'));
+  assert.ok(decoded.en.includes('radar'));
+
+  const lh = getMegaProjectById('mega-lighthouse');
+  const lhFail = runLighthouseMegaTrial(
+    lh.initialAnalog!.components,
+    lh.initialAnalog!.wires
+  );
+  const lhFailSnap = lhFail.timeline[lhFail.timeline.length - 1];
+  const lhXRay = computeMegaLiveXRay({
+    projectId: 'mega-lighthouse',
+    snapshot: lhFailSnap,
+  });
+  assert.equal(lhXRay.status, 'danger');
+  assert.ok(lhXRay.explanation.zh.includes('欧姆定律'));
+
+  const hosp = getMegaProjectById('mega-hospital');
+  const badParWires: CircuitWire[] = [
+    ...hosp.initialAnalog!.wires,
+    { id: 'w_bp', fromComp: 'bat_bak', fromPin: 0, toComp: 'bat_grid', toPin: 0 },
+  ];
+  const hospFail = runHospitalMegaTrial(hosp.initialAnalog!.components, badParWires);
+  const hospXRay = computeMegaLiveXRay({
+    projectId: 'mega-hospital',
+    snapshot: hospFail.timeline[hospFail.timeline.length - 1],
+  });
+  assert.equal(hospXRay.status, 'danger');
+  assert.ok(hospXRay.explanation.zh.includes('倒灌'));
+
+  const roverXRay = computeMegaLiveXRay({
+    projectId: 'mega-rover',
+    snapshot: null,
+    idleRover: {
+      waveIndex: 4,
+      grid: ROVER_CRATER_WAVES[3].grid,
+      x: ROVER_CRATER_WAVES[3].startX,
+      y: ROVER_CRATER_WAVES[3].startY,
+      dir: ROVER_CRATER_WAVES[3].startDir,
+      regs: { R0: 2, R1: 0, R2: 0, R3: 0, R4: 0, R5: 0 },
+      pc: movIn.address,
+      ticks: 2,
+    },
+    cpuInstructions: instructions,
+  });
+  assert.equal(roverXRay.status, 'safe');
+  assert.ok(roverXRay.explanation.zh.includes('MOV IN, R1'));
+});
+
+test('buildMegaFailureAutopsy returns structured Symptom, Root Cause & Fix for every Mega-Project starter failure', () => {
+  for (const proj of MEGA_PROJECTS) {
+    const failSummary = runMegaProjectTrial(
+      proj.id,
+      proj.initialAnalog?.components ?? [],
+      proj.initialAnalog?.wires ?? [],
+      proj.initialDigital?.components ?? [],
+      proj.initialDigital?.wires ?? [],
+      proj.initialCpuCode
+    );
+    const autopsy = buildMegaFailureAutopsy(proj.id, failSummary);
+    assert.ok(autopsy, `${proj.id} starter failure must produce an autopsy`);
+    assert.equal(autopsy.waveIndex, failSummary.failedAtWave);
+    assert.ok(autopsy.symptom.zh.length > 5);
+    assert.ok(autopsy.rootCause.zh.length > 10);
+    assert.ok(autopsy.firstPrinciplesFix.zh.length > 10);
+
+    const goldSummary = runMegaProjectTrial(
+      proj.id,
+      proj.solutionAnalog?.components ?? [],
+      proj.solutionAnalog?.wires ?? [],
+      proj.solutionDigital?.components ?? [],
+      proj.solutionDigital?.wires ?? [],
+      proj.solutionCpuCode
+    );
+    assert.equal(
+      buildMegaFailureAutopsy(proj.id, goldSummary),
+      null,
+      `${proj.id} passing trial must not produce failure autopsy`
+    );
+  }
+});
+
 
 

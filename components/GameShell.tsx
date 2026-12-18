@@ -72,6 +72,13 @@ const MegaProjectsView = dynamic(
   () => import('./MegaProjectsView').then((m) => m.MegaProjectsView),
   { ssr: false }
 );
+const FirstPrinciplesHandbookModal = dynamic(
+  () =>
+    import('./FirstPrinciplesHandbookModal').then(
+      (m) => m.FirstPrinciplesHandbookModal
+    ),
+  { ssr: false }
+);
 import type { MegaProjectId, MegaProjectRecord } from '@/lib/sim/megaProjects';
 import {
   Activity,
@@ -153,9 +160,11 @@ interface UndoSnapshot {
 export default function GameShell({
   initialIntent,
   initialLang,
+  initialMegaProjectId,
 }: {
   initialIntent?: BootIntent;
   initialLang?: Lang;
+  initialMegaProjectId?: MegaProjectId;
 } = {}) {
   const [screen, setScreen] = useState<
     'title' | 'playing' | 'paused' | 'gameover' | 'megaprojects'
@@ -234,6 +243,10 @@ export default function GameShell({
   const [showTechTree, setShowTechTree] = useState(false);
   const [showKingdom, setShowKingdom] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showFirstPrinciples, setShowFirstPrinciples] = useState(false);
+  const [initialMegaId, setInitialMegaId] = useState<MegaProjectId>(
+    initialMegaProjectId ?? 'mega-lighthouse'
+  );
   const [showAtlas, setShowAtlas] = useState(false);
   const [showXRay, setShowXRay] = useState(false);
   const [showIcPackager, setShowIcPackager] = useState(false);
@@ -1386,6 +1399,8 @@ export default function GameShell({
           onOpenAtlas={() => setShowAtlas(true)}
           onOpenKingdom={() => setShowKingdom(true)}
           onOpenMegaProjects={() => setScreen('megaprojects')}
+          onOpenHandbook={() => setShowFirstPrinciples(true)}
+          disableShortcuts={showKingdom || showAtlas || showFirstPrinciples}
           megaStarsCount={Object.values(megaRecords).reduce(
             (sum, rec) => sum + (rec?.bestStars ?? 0),
             0
@@ -1418,6 +1433,17 @@ export default function GameShell({
             onClose={() => setShowAtlas(false)}
           />
         )}
+        {showFirstPrinciples && (
+          <FirstPrinciplesHandbookModal
+            lang={lang}
+            onJumpMegaProject={(megaId) => {
+              setShowFirstPrinciples(false);
+              setInitialMegaId(megaId);
+              setScreen('megaprojects');
+            }}
+            onClose={() => setShowFirstPrinciples(false)}
+          />
+        )}
       </>
     );
   }
@@ -1428,7 +1454,9 @@ export default function GameShell({
       <>
         <ChunkRecovery />
         <MegaProjectsView
+          key={initialMegaId}
           lang={lang}
+          initialProjectId={initialMegaId}
           records={megaRecords}
           onSaveRecord={(projectId: MegaProjectId, rec: MegaProjectRecord) =>
             setMegaRecords((prev) => ({ ...prev, [projectId]: rec }))
@@ -2703,7 +2731,23 @@ export default function GameShell({
       )}
 
       {showCodex && (
-        <CodexModal lang={lang} onClose={() => setShowCodex(false)} />
+        <CodexModal
+          lang={lang}
+          onOpenFirstPrinciples={() => setShowFirstPrinciples(true)}
+          onClose={() => setShowCodex(false)}
+        />
+      )}
+
+      {showFirstPrinciples && (
+        <FirstPrinciplesHandbookModal
+          lang={lang}
+          onJumpMegaProject={(megaId) => {
+            setShowFirstPrinciples(false);
+            setInitialMegaId(megaId);
+            setScreen('megaprojects');
+          }}
+          onClose={() => setShowFirstPrinciples(false)}
+        />
       )}
 
       {showXRay && (

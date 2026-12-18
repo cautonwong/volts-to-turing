@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Lang } from '@/lib/sim/types';
+import type { MegaProjectId } from '@/lib/sim/megaProjects';
 import ChunkRecovery from './ChunkRecovery';
 import TitleScreen from './TitleScreen';
 import { Zap } from 'lucide-react';
@@ -36,11 +37,23 @@ const GameShell = dynamic(() => import('./GameShell'), {
   ),
 });
 
+const FirstPrinciplesHandbookModal = dynamic(
+  () =>
+    import('./FirstPrinciplesHandbookModal').then(
+      (m) => m.FirstPrinciplesHandbookModal
+    ),
+  { ssr: false }
+);
+
 export default function AppEntry() {
   const [lang, setLang] = useState<Lang>('zh');
   const [completedCount, setCompletedCount] = useState(0);
   const [megaStarsCount, setMegaStarsCount] = useState(0);
   const [bootIntent, setBootIntent] = useState<BootIntent | null>(null);
+  const [showHandbook, setShowHandbook] = useState(false);
+  const [initialMegaProjectId, setInitialMegaProjectId] = useState<
+    MegaProjectId | undefined
+  >(undefined);
 
   useEffect(() => {
     // 1. Read saved progress quickly without importing heavy level catalogs
@@ -101,7 +114,11 @@ export default function AppEntry() {
     return (
       <>
         <ChunkRecovery />
-        <GameShell initialIntent={bootIntent} initialLang={lang} />
+        <GameShell
+          initialIntent={bootIntent}
+          initialLang={lang}
+          initialMegaProjectId={initialMegaProjectId}
+        />
       </>
     );
   }
@@ -117,11 +134,27 @@ export default function AppEntry() {
         onOpenSandbox={() => setBootIntent('sandbox')}
         onOpenAtlas={() => setBootIntent('atlas')}
         onOpenKingdom={() => setBootIntent('kingdom')}
-        onOpenMegaProjects={() => setBootIntent('megaprojects')}
+        onOpenMegaProjects={() => {
+          setInitialMegaProjectId(undefined);
+          setBootIntent('megaprojects');
+        }}
+        onOpenHandbook={() => setShowHandbook(true)}
+        disableShortcuts={showHandbook}
         megaStarsCount={megaStarsCount}
         completedCount={completedCount}
         totalCampaignCount={1000}
       />
+      {showHandbook && (
+        <FirstPrinciplesHandbookModal
+          lang={lang}
+          onJumpMegaProject={(megaId) => {
+            setShowHandbook(false);
+            setInitialMegaProjectId(megaId);
+            setBootIntent('megaprojects');
+          }}
+          onClose={() => setShowHandbook(false)}
+        />
+      )}
     </>
   );
 }

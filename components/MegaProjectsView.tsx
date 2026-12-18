@@ -26,12 +26,20 @@ import {
   getMegaProjectById,
   runMegaProjectTrial,
 } from '@/lib/sim/megaProjects';
+import {
+  buildMegaFailureAutopsy,
+  computeMegaLiveXRay,
+} from '@/lib/sim/megaExplain';
 import { soundFx } from '@/lib/sim/soundFx';
 import { MegaWorldScene } from './MegaWorldScene';
 import { MegaMasteryModal } from './MegaMasteryModal';
+import { FirstPrinciplesHandbookModal } from './FirstPrinciplesHandbookModal';
 import {
+  Activity,
+  AlertTriangle,
   ArrowLeft,
   Award,
+  BookOpen,
   CheckCircle2,
   Clock,
   Cpu,
@@ -39,6 +47,7 @@ import {
   Flame,
   HeartPulse,
   HelpCircle,
+  PanelRightOpen,
   Play,
   Rocket,
   RotateCcw,
@@ -49,6 +58,7 @@ import {
   StepForward,
   Trash2,
   TrainFront,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -57,6 +67,7 @@ const CircuitCanvas = dynamic(() => import('./CircuitCanvas'), { ssr: false });
 
 interface MegaProjectsViewProps {
   lang: Lang;
+  initialProjectId?: MegaProjectId;
   records: Record<string, MegaProjectRecord>;
   onSaveRecord: (projectId: MegaProjectId, record: MegaProjectRecord) => void;
   onExit: () => void;
@@ -101,29 +112,33 @@ const DIGITAL_PART_NAMES: Record<DigitalGateType, string> = {
 
 export function MegaProjectsView({
   lang,
+  initialProjectId = 'mega-lighthouse',
   records,
   onSaveRecord,
   onExit,
 }: MegaProjectsViewProps) {
-  const [projectId, setProjectId] = useState<MegaProjectId>('mega-lighthouse');
+  const [projectId, setProjectId] = useState<MegaProjectId>(initialProjectId);
   const project = useMemo(() => getMegaProjectById(projectId), [projectId]);
 
   // Circuit editor state per project
   const [analogComponents, setAnalogComponents] = useState<AnalogComponent[]>(() =>
-    (getMegaProjectById('mega-lighthouse').initialAnalog?.components ?? []).map((c) => ({ ...c }))
+    (getMegaProjectById(initialProjectId).initialAnalog?.components ?? []).map((c) => ({ ...c }))
   );
   const [analogWires, setAnalogWires] = useState<CircuitWire[]>(() =>
-    (getMegaProjectById('mega-lighthouse').initialAnalog?.wires ?? []).map((w) => ({ ...w }))
+    (getMegaProjectById(initialProjectId).initialAnalog?.wires ?? []).map((w) => ({ ...w }))
   );
   const [digitalComponents, setDigitalComponents] = useState<DigitalComponent[]>(() =>
-    (getMegaProjectById('mega-railway').initialDigital?.components ?? []).map((c) => ({ ...c }))
+    (getMegaProjectById(initialProjectId).initialDigital?.components ?? []).map((c) => ({ ...c }))
   );
   const [digitalWires, setDigitalWires] = useState<CircuitWire[]>(() =>
-    (getMegaProjectById('mega-railway').initialDigital?.wires ?? []).map((w) => ({ ...w }))
+    (getMegaProjectById(initialProjectId).initialDigital?.wires ?? []).map((w) => ({ ...w }))
   );
   const [idleDelayStates, setIdleDelayStates] = useState<Record<string, 0 | 1>>({});
   const [cpuCode, setCpuCode] = useState<string>(
-    () => getMegaProjectById('mega-rover').initialCpuCode ?? ''
+    () =>
+      getMegaProjectById(initialProjectId).initialCpuCode ??
+      getMegaProjectById('mega-rover').initialCpuCode ??
+      ''
   );
   const [roverPreviewWave, setRoverPreviewWave] = useState<1 | 2 | 3 | 4>(1);
   const [roverDebugState, setRoverDebugState] = useState<Arc8State | null>(null);
@@ -147,6 +162,8 @@ export function MegaProjectsView({
   const [playIndex, setPlayIndex] = useState<number>(-1);
   const [showVictory, setShowVictory] = useState(false);
   const [showMastery, setShowMastery] = useState(false);
+  const [showHandbook, setShowHandbook] = useState(false);
+  const [mobileBriefOpen, setMobileBriefOpen] = useState(false);
   const [feynmanPick, setFeynmanPick] = useState<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const runTrialRef = useRef<() => void>(() => {});
@@ -353,6 +370,42 @@ export function MegaProjectsView({
     };
   }, [cpuCompile, roverPreviewWave, roverDebugState]);
 
+  const liveXRay = useMemo(
+    () =>
+      computeMegaLiveXRay({
+        projectId: project.id,
+        snapshot: activeSnapshot,
+        analogComponents: displayedAnalogComponents,
+        analogSim,
+        digitalSim,
+        idleSensors,
+        idleReactor,
+        idleDataGrid,
+        idleRover,
+        cpuInstructions: cpuCompile?.instructions,
+      }),
+    [
+      project.id,
+      activeSnapshot,
+      displayedAnalogComponents,
+      analogSim,
+      digitalSim,
+      idleSensors,
+      idleReactor,
+      idleDataGrid,
+      idleRover,
+      cpuCompile,
+    ]
+  );
+
+  const failureAutopsy = useMemo(
+    () =>
+      !isRunning && trialSummary && !trialSummary.passed
+        ? buildMegaFailureAutopsy(project.id, trialSummary)
+        : null,
+    [isRunning, trialSummary, project.id]
+  );
+
   const handleStepRoverCpu = useCallback(() => {
     if (
       project.engine !== 'cpu' ||
@@ -496,6 +549,10 @@ export function MegaProjectsView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showHandbook) {
+          setShowHandbook(false);
+          return;
+        }
         if (showMastery) {
           setShowMastery(false);
           return;
@@ -504,11 +561,15 @@ export function MegaProjectsView({
           setShowVictory(false);
           return;
         }
+        if (mobileBriefOpen) {
+          setMobileBriefOpen(false);
+          return;
+        }
         setPlacingType(null);
         setDeleteMode(false);
         return;
       }
-      if (e.code === 'Space' && !showMastery && !showVictory) {
+      if (e.code === 'Space' && !showMastery && !showVictory && !showHandbook) {
         const tag = (document.activeElement?.tagName ?? '').toUpperCase();
         if (
           tag === 'TEXTAREA' ||
@@ -524,7 +585,7 @@ export function MegaProjectsView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showMastery, showVictory]);
+  }, [showMastery, showVictory, showHandbook, mobileBriefOpen]);
 
   // Circuit editing handlers (automatically stop running trial on edit)
   const resetTrialOnEdit = useCallback(() => {
@@ -730,9 +791,9 @@ export function MegaProjectsView({
       className="h-screen w-screen flex flex-col overflow-hidden bg-[#0c131a] text-[#f3efe6]"
     >
       {/* ==================== TOP COMPACT BAR ==================== */}
-      <header className="h-14 shrink-0 px-4 flex items-center justify-between gap-4 bg-[#121c26] border-b border-[#233241]">
+      <header className="h-14 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 bg-[#121c26] border-b border-[#233241] overflow-hidden">
         {/* Zone 1: Back + Project Switcher */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1 lg:flex-initial">
           <button
             type="button"
             onClick={() => {
@@ -740,13 +801,13 @@ export function MegaProjectsView({
               onExit();
             }}
             data-testid="mega-back-button"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#cbd5e1] hover:text-white bg-[#1a2633] hover:bg-[#233344] border border-[#2d3f52] rounded-md cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#cbd5e1] hover:text-white bg-[#1a2633] hover:bg-[#233344] border border-[#2d3f52] rounded-md cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{lang === 'zh' ? '返回' : 'Back'}</span>
+            <span className="hidden sm:inline">{lang === 'zh' ? '返回' : 'Back'}</span>
           </button>
 
-          <div className="flex items-center gap-0.5 p-1 bg-[#0b1218] border border-[#1e2d3b] rounded-lg overflow-x-auto">
+          <div className="flex items-center gap-0.5 p-1 bg-[#0b1218] border border-[#1e2d3b] rounded-lg overflow-x-auto min-w-0">
             {MEGA_PROJECTS.map((mp) => {
               const active = mp.id === project.id;
               const rec = records[mp.id];
@@ -782,7 +843,7 @@ export function MegaProjectsView({
                   type="button"
                   data-testid={tabTestId}
                   onClick={() => loadProject(mp.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[#e0a84b] text-[#0e151b]'
                       : 'text-[#94a3b8] hover:text-[#faf6ee]'
@@ -813,8 +874,8 @@ export function MegaProjectsView({
           </div>
         </div>
 
-        {/* Zone 2: Clean unboxed metadata + Clickable Chief Engineer Dossier trigger */}
-        <div className="hidden lg:flex items-center gap-2 text-xs text-[#94a3b8] font-mono tabular-nums whitespace-nowrap">
+        {/* Zone 2: Clean metadata + Handbook + Clickable Chief Engineer Dossier trigger */}
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-[#94a3b8] font-mono tabular-nums whitespace-nowrap shrink-0">
           <span className="hidden xl:inline">
             {project.engine === 'analog'
               ? lang === 'zh'
@@ -845,23 +906,35 @@ export function MegaProjectsView({
           <span className="hidden xl:inline" aria-hidden="true">·</span>
           <button
             type="button"
+            data-testid="mega-open-handbook"
+            onClick={() => setShowHandbook(true)}
+            title={lang === 'zh' ? '第一性原理 9 卡手册与一页纸拆题器' : 'First Principles 9-Card Manual & Deconstructor'}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#162432] hover:bg-[#1e3245] border border-[#38bdf8]/40 text-[#7dd3fc] hover:text-white cursor-pointer transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden md:inline font-sans font-semibold">
+              {lang === 'zh' ? '手册' : 'Manual'}
+            </span>
+          </button>
+          <button
+            type="button"
             data-testid="mega-open-mastery"
             onClick={() => setShowMastery(true)}
             title={lang === 'zh' ? '查看 6 大战役总工程师档案与毕业勋章' : 'Open Chief Engineer Campaign Dossier'}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#16232f] hover:bg-[#1e3142] border border-[#2d4458] text-[#86efac] hover:text-[#bbf7d0] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#16232f] hover:bg-[#1e3142] border border-[#2d4458] text-[#86efac] hover:text-[#bbf7d0] cursor-pointer transition-colors"
           >
             <Award className="w-3.5 h-3.5 text-[#fbbf24]" />
             <span data-testid="mega-total-stars">{totalCampaignStars}/18★</span>
           </button>
         </div>
 
-        {/* Zone 3: Speed + Reset + Primary CTA */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Speed + Mobile Brief Drawer + Reset + Primary CTA */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setFastSpeed((f) => !f)}
             data-testid="mega-speed-toggle"
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold rounded-md border cursor-pointer whitespace-nowrap ${
+            className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold rounded-md border cursor-pointer whitespace-nowrap ${
               fastSpeed
                 ? 'bg-[#17314a] border-[#38bdf8] text-[#7dd3fc]'
                 : 'bg-[#1a2633] border-[#2c3e50] text-[#94a3b8] hover:text-white'
@@ -873,19 +946,30 @@ export function MegaProjectsView({
 
           <button
             type="button"
+            onClick={() => setMobileBriefOpen((v) => !v)}
+            data-testid="mega-mobile-brief-toggle"
+            aria-label={lang === 'zh' ? '打开任务与波次面板' : 'Toggle Mission & Waves Panel'}
+            className="lg:hidden inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold bg-[#1a2633] hover:bg-[#233344] text-[#e0a84b] border border-[#e0a84b]/45 rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <PanelRightOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{lang === 'zh' ? '任务' : 'Brief'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => loadProject(project.id)}
             aria-label={lang === 'zh' ? '重置大关电路' : 'Reset Project Circuit'}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#1a2633] hover:bg-[#233344] text-[#cbd5e1] border border-[#2c3e50] rounded-md cursor-pointer whitespace-nowrap"
+            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#1a2633] hover:bg-[#233344] text-[#cbd5e1] border border-[#2c3e50] rounded-md cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{lang === 'zh' ? '重置' : 'Reset'}</span>
+            <span className="hidden md:inline">{lang === 'zh' ? '重置' : 'Reset'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleRunTrial}
             data-testid="mega-run-trial"
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold rounded-md shadow cursor-pointer whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 text-xs font-bold rounded-md shadow cursor-pointer whitespace-nowrap transition-colors ${
               isRunning
                 ? 'bg-[#dc2626] hover:bg-[#ef4444] text-white'
                 : 'bg-[#22c55e] hover:bg-[#16a34a] text-[#06180d]'
@@ -894,12 +978,15 @@ export function MegaProjectsView({
             {isRunning ? (
               <>
                 <Square className="w-3.5 h-3.5 fill-current" />
-                <span>{lang === 'zh' ? '停止试运行' : 'Stop Trial'}</span>
+                <span>{lang === 'zh' ? '停止' : 'Stop'}</span>
               </>
             ) : (
               <>
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{lang === 'zh' ? '通电试运行（4 波）' : 'Run 4-Wave Trial'}</span>
+                <span className="sm:hidden">{lang === 'zh' ? '试运行' : 'Run'}</span>
+                <span className="hidden sm:inline">
+                  {lang === 'zh' ? '通电试运行（4 波）' : 'Run 4-Wave Trial'}
+                </span>
               </>
             )}
           </button>
@@ -910,8 +997,8 @@ export function MegaProjectsView({
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* LEFT COLUMN: LIVING WORLD SCENE + REAL CIRCUIT WORKBENCH + PART PALETTE */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 p-3 gap-2.5">
-          {/* Top 36%: Living Animated Physical World */}
-          <div className="h-[35%] min-h-[190px] max-h-[270px] shrink-0">
+          {/* Top 34%: Living Animated Physical World */}
+          <div className="h-[34%] min-h-[180px] max-h-[255px] shrink-0">
             <MegaWorldScene
               projectId={project.id}
               lang={lang}
@@ -927,6 +1014,40 @@ export function MegaProjectsView({
               liveIdleRover={idleRover}
               isRunning={isRunning}
             />
+          </div>
+
+          {/* Live Physics Formula & CPU Semantic X-Ray Strip */}
+          <div
+            data-testid="mega-live-xray"
+            data-status={liveXRay.status}
+            className={`shrink-0 px-3 py-2 rounded-lg border transition-colors ${
+              liveXRay.status === 'danger'
+                ? 'bg-[#251015] border-[#ef4444]/65 text-[#fecaca]'
+                : liveXRay.status === 'warn'
+                  ? 'bg-[#241b0c] border-[#f59e0b]/55 text-[#fde68a]'
+                  : 'bg-[#0e1b26] border-[#264159] text-[#dbeafe]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide ${
+                  liveXRay.status === 'danger'
+                    ? 'text-[#f87171]'
+                    : liveXRay.status === 'warn'
+                      ? 'text-[#fbbf24]'
+                      : 'text-[#38bdf8]'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5 shrink-0" />
+                <span>{liveXRay.badge[lang]}</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums opacity-95 truncate">
+                {liveXRay.formula[lang]}
+              </span>
+            </div>
+            <p className="text-[11px] mt-0.5 leading-snug opacity-90">
+              {liveXRay.explanation[lang]}
+            </p>
           </div>
 
           {/* Middle: Real Interactive MNA / Digital Canvas OR ARC-8 Assembly Workbench */}
@@ -1221,8 +1342,30 @@ export function MegaProjectsView({
           )}
         </div>
 
-        {/* RIGHT COLUMN: ENGINEERING BRIEF, 4-WAVE TRACKER, TUNER & HINTS */}
-        <aside className="w-[360px] shrink-0 bg-[#101821] border-l border-[#22313f] overflow-y-auto p-4 space-y-4">
+        {/* RIGHT COLUMN: ENGINEERING BRIEF, 4-WAVE TRACKER, TUNER & HINTS (Drawer on <lg) */}
+        <aside
+          data-testid="mega-brief-panel"
+          className={`${
+            mobileBriefOpen
+              ? 'fixed inset-y-14 right-0 z-40 w-[min(92vw,360px)] shadow-2xl block'
+              : 'hidden'
+          } lg:static lg:block lg:w-[360px] shrink-0 bg-[#101821] border-l border-[#22313f] overflow-y-auto p-4 space-y-4`}
+        >
+          {mobileBriefOpen && (
+            <div className="lg:hidden flex items-center justify-between pb-2 border-b border-[#22313f]">
+              <span className="text-xs font-bold text-[#e0a84b]">
+                {lang === 'zh' ? '工程任务与 4 波工况' : 'Engineering Brief & Waves'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileBriefOpen(false)}
+                aria-label={lang === 'zh' ? '关闭任务面板' : 'Close Brief Panel'}
+                className="p-1 rounded text-[#94a3b8] hover:text-white bg-[#1a2633] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {/* Mission True Goal */}
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-[#94a3b8]">
@@ -1346,6 +1489,43 @@ export function MegaProjectsView({
                   </div>
                 </div>
               )}
+            </section>
+          )}
+
+          {/* Structured Toyota 5-Why Root-Cause Failure Autopsy */}
+          {failureAutopsy && (
+            <section
+              data-testid="mega-failure-autopsy"
+              className="p-3 rounded-lg bg-[#241015] border border-[#ef4444]/70 space-y-2 text-xs"
+            >
+              <div className="flex items-center gap-1.5 font-bold text-[#fca5a5]">
+                <AlertTriangle className="w-4 h-4 text-[#ef4444] shrink-0" />
+                <span>
+                  {lang === 'zh'
+                    ? `第 ${failureAutopsy.waveIndex} 波事故物理解剖（第一性排障）`
+                    : `Wave ${failureAutopsy.waveIndex} Root-Cause Autopsy`}
+                </span>
+              </div>
+              <div className="space-y-1.5 text-[11px] leading-relaxed">
+                <div className="p-2 rounded bg-[#180b0f] border border-[#ef4444]/30 text-[#fecaca]">
+                  <span className="font-bold text-[#f87171] mr-1">
+                    {lang === 'zh' ? '现象：' : 'Symptom: '}
+                  </span>
+                  {failureAutopsy.symptom[lang]}
+                </div>
+                <div className="p-2 rounded bg-[#1a130b] border border-[#f59e0b]/35 text-[#fde68a]">
+                  <span className="font-bold text-[#fbbf24] mr-1">
+                    {lang === 'zh' ? '物理根因：' : 'Root Cause: '}
+                  </span>
+                  {failureAutopsy.rootCause[lang]}
+                </div>
+                <div className="p-2 rounded bg-[#0c2218] border border-[#22c55e]/40 text-[#dcfce7]">
+                  <span className="font-bold text-[#4ade80] mr-1">
+                    {lang === 'zh' ? '第一性改法：' : 'Actionable Fix: '}
+                  </span>
+                  {failureAutopsy.firstPrinciplesFix[lang]}
+                </div>
+              </div>
             </section>
           )}
 
@@ -1724,6 +1904,15 @@ export function MegaProjectsView({
           mastery={campaignMastery}
           onSelectProject={(id) => loadProject(id)}
           onClose={() => setShowMastery(false)}
+        />
+      )}
+
+      {/* ==================== FIRST PRINCIPLES 9-CARD HANDBOOK MODAL ==================== */}
+      {showHandbook && (
+        <FirstPrinciplesHandbookModal
+          lang={lang}
+          onJumpMegaProject={(id) => loadProject(id)}
+          onClose={() => setShowHandbook(false)}
         />
       )}
     </div>

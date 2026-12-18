@@ -4,7 +4,16 @@ import React, { useEffect } from 'react';
 import Image from 'next/image';
 import titleKeyArt from '@/src/assets/images/title_key_art_1797384013992.jpg';
 import { Lang } from '@/lib/sim/types';
-import { Globe, Play, GraduationCap, Wrench, Network, Zap, Flame } from 'lucide-react';
+import {
+  Compass,
+  Flame,
+  Globe,
+  GraduationCap,
+  Network,
+  Play,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 
 interface TitleScreenProps {
   lang: Lang;
@@ -15,6 +24,8 @@ interface TitleScreenProps {
   onOpenAtlas: () => void;
   onOpenKingdom: () => void;
   onOpenMegaProjects?: () => void;
+  onOpenHandbook?: () => void;
+  disableShortcuts?: boolean;
   megaStarsCount?: number;
   completedCount: number;
   totalCampaignCount: number;
@@ -29,20 +40,25 @@ export default function TitleScreen({
   onOpenAtlas,
   onOpenKingdom,
   onOpenMegaProjects,
+  onOpenHandbook,
+  disableShortcuts = false,
   megaStarsCount = 0,
   completedCount,
   totalCampaignCount,
 }: TitleScreenProps) {
   useEffect(() => {
+    if (disableShortcuts) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
+        const tag = (document.activeElement?.tagName ?? '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
         e.preventDefault();
         onStartCampaign();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onStartCampaign]);
+  }, [onStartCampaign, disableShortcuts]);
 
   return (
     <div
@@ -76,8 +92,19 @@ export default function TitleScreen({
         />
       </div>
 
-      {/* Top-right Mega-Projects, Electric City 1000-Stage Map, Electricity Atlas & language toggle */}
-      <div className="absolute top-6 right-8 z-20 flex items-center gap-2.5">
+      {/* Top-right First Principles Handbook, Mega-Projects, Electric City, Atlas & language toggle */}
+      <div className="absolute top-6 right-6 md:right-8 z-20 flex flex-wrap justify-end items-center gap-2 max-w-[92vw]">
+        {onOpenHandbook && (
+          <button
+            type="button"
+            onClick={onOpenHandbook}
+            data-testid="title-open-handbook"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold tracking-wide text-[#7dd3fc] bg-[#122436]/95 hover:bg-[#19324b] border border-[#38bdf8]/55 rounded-md shadow-md transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#38bdf8]" />
+            <span>{lang === 'zh' ? '第一性手册' : 'First Principles'}</span>
+          </button>
+        )}
         {onOpenMegaProjects && (
           <button
             type="button"
